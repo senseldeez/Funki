@@ -1,0 +1,6 @@
+# Für die Wokwi-Erweiterung in VS Code oder wokwi-cli:
+# erst "pio run -e sim" bauen, dann Simulation starten.
+[wokwi]
+version = 1
+firmware = '../.pio/build/sim/firmware-merged.bin'
+elf = '../.pio/build/sim/firmware.elf'

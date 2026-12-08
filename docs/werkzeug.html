@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funki – Werkzeug: Zugang verschlüsseln</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@800&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/mqtt.min.js"></script>
+<style>pre{white-space:pre-wrap;word-break:break-all;background:var(--soft);border-radius:12px;padding:12px;font:13px/1.45 ui-monospace,Menlo,monospace}</style>
+</head>
+<body style="padding-bottom:24px">
+<main>
+<h1>Zugang verschlüsseln</h1>
+<p class="note">Nur für die Einrichtung. Hier gibst du die Zugangsdaten deines HiveMQ-Cloud-Clusters und das Familienpasswort ein. Heraus kommt ein verschlüsselter Block für <code>docs/config.js</code>. Nichts davon verlässt deinen Browser (außer beim Verbindungstest zum Broker).</p>
+<form id="f" class="card">
+  <label class="f">WebSocket-Adresse des Brokers<input type="text" id="url" placeholder="wss://abc123.s1.eu.hivemq.cloud:8884/mqtt" required></label>
+  <label class="f">Benutzer (für die Website)<input type="text" id="user" autocomplete="off" required></label>
+  <label class="f">Passwort (für die Website)<input type="password" id="pass" autocomplete="new-password" required></label>
+  <label class="f">Familienpasswort<input type="password" id="fam" autocomplete="new-password" required minlength="10"></label>
+  <label class="f">Familienpasswort wiederholen<input type="password" id="fam2" autocomplete="new-password" required></label>
+  <p class="note">Tipp: drei, vier Wörter, die sich die Familie merken kann, z. B. „Tanne Schlitten Kakao Oma“. Je länger, desto sicherer.</p>
+  <button class="send" type="submit">Testen und verschlüsseln</button>
+  <p class="err" id="err" role="alert"></p>
+</form>
+<div class="card" id="outCard" hidden>
+  <b>In docs/config.js bei <code>zugang:</code> einsetzen</b>
+  <pre id="out"></pre>
+  <button class="ib" type="button" id="copy">Kopieren</button>
+</div>
+</main>
+<script type="module">
+import { encryptSecret, decryptSecret } from './crypto.js';
+const $ = (s) => document.querySelector(s);
+$('#f').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('#err').textContent = '';
+  const url = $('#url').value.trim(), user = $('#user').value.trim(), pass = $('#pass').value, fam = $('#fam').value;
+  if (fam !== $('#fam2').value) { $('#err').textContent = 'Die beiden Familienpasswörter sind nicht gleich.'; return; }
+  $('#err').textContent = 'Teste die Verbindung …';
+  const ok = await new Promise((res) => {
+    const c = mqtt.connect(url, { username: user, password: pass, reconnectPeriod: 0, connectTimeout: 10000 });
+    c.on('connect', () => { c.end(); res(true); });
+    c.on('error', () => { c.end(); res(false); });
+    c.on('close', () => res(false));
+  });
+  if (!ok) { $('#err').textContent = 'Verbindung klappt nicht. Adresse (wss://…:8884/mqtt), Benutzer und Passwort prüfen.'; return; }
+  const box = await encryptSecret({ url, user, pass }, fam);
+  await decryptSecret(box, fam);   // Gegenprobe
+  $('#err').textContent = '';
+  $('#out').textContent = JSON.stringify(box, null, 2) + ',';
+  $('#outCard').hidden = false;
+});
+$('#copy').addEventListener('click', async () => { await navigator.clipboard.writeText($('#out').textContent); $('#copy').textContent = 'Kopiert'; });
+</script>
+</body>
+</html>

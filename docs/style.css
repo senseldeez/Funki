@@ -31,7 +31,14 @@ button { cursor: pointer; }
 .conn[data-s=on] { color: var(--ok); }
 .conn[data-s=wait] { color: var(--amber-ink); }
 .me { margin-left: auto; white-space: nowrap; font-size: 14px; color: var(--mute); display: flex; gap: 6px; align-items: center; }
-.me select { border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px 8px; font-weight: 800; color: var(--ink); }
+.me { border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); padding: 4px 10px; font-weight: 800; color: var(--ink); cursor: pointer; }
+.me .dot, #contacts .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.row2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0 10px; }
+.inl { display: flex; gap: 8px; align-items: center; }
+.inl input { flex: 1; }
+#vSetup h3 { margin: 18px 0 4px; font: 800 18px "Baloo 2", sans-serif; }
+#vSetup h3:first-child { margin-top: 0; }
+#shareOut { width: 100%; margin-top: 10px; font-size: 13px; }
 
 main { max-width: 520px; margin: 0 auto; padding: 16px; }
 .view > h1 { text-align: center; }
@@ -39,7 +46,7 @@ main { max-width: 520px; margin: 0 auto; padding: 16px; }
 .lbl { font-weight: 800; font-size: 14px; margin: 16px 0 6px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 16px; margin-top: 12px; }
 .f { display: grid; gap: 4px; font-weight: 800; font-size: 14px; margin-top: 10px; }
-input[type=text], input[type=password], textarea, select { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 12px; font-size: 16px; width: 100%; }
+input[type=text], input[type=password], input[type=url], textarea, select { border: 1.5px solid var(--line); border-radius: 12px; background: var(--card); padding: 10px 12px; font-size: 16px; width: 100%; }
 textarea { resize: vertical; margin-top: 12px; }
 input[type=range] { width: 100%; accent-color: var(--amber); }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-weight: 700; }
@@ -86,9 +93,6 @@ input[type=range] { width: 100%; accent-color: var(--amber); }
 .send:active { transform: translateY(2px); box-shadow: 0 2px 0 #c47f1c; }
 .send:disabled { opacity: .5; cursor: default; }
 
-.who { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-.who button { min-height: 64px; border-radius: var(--r); border: 1.5px solid var(--line); background: var(--card); font: 800 20px "Baloo 2", sans-serif; display: flex; align-items: center; justify-content: center; gap: 10px; }
-.who .dot { width: 16px; height: 16px; border-radius: 50%; }
 
 .hist { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 10px; }
 .hi { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px; }
@@ -124,3 +128,8 @@ a { color: var(--amber-ink); }
 .nav button[aria-pressed=true] { color: var(--ink); background: var(--soft); }
 .badge { position: absolute; top: 6px; right: calc(50% - 44px); background: var(--amber); color: #2a1700; font-size: 11px; border-radius: 999px; min-width: 18px; height: 18px; line-height: 18px; padding: 0 5px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.legend { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 10px; }
+.legend li { display: grid; grid-template-columns: 132px 1fr; gap: 10px; align-items: center; }
+.glow.mini { margin: 0; padding: 5px 6px; background: #1c2335; }
+.glow.mini i { width: 11px; height: 11px; }
+.help h3 { margin: 16px 0 4px; font-size: 15px; }

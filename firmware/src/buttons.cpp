@@ -43,6 +43,12 @@ float chordProgress() {
   return min(1.f, (millis() - chordSince) / (float)RESET_HOLD_MS);
 }
 
+float holdProgress() {
+  if (chord || longDone || a.down == b.down) return 0;
+  uint32_t since = a.down ? a.since : b.since;
+  return min(1.f, (millis() - since) / (float)LONG_PRESS_MS);
+}
+
 Event poll() {
   uint32_t now = millis();
   bool wasA = a.down, wasB = b.down;

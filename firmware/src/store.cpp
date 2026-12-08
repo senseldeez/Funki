@@ -30,8 +30,12 @@ static void removeAt(int i) {
 
 size_t fsFree() { return LittleFS.totalBytes() - LittleFS.usedBytes(); }
 
+static bool fsOk = false;
+bool ok() { return fsOk; }
+
 bool begin() {
   if (!LittleFS.begin(true)) { Serial.println("[store] LittleFS fehlt"); return false; }
+  fsOk = true;
   LittleFS.mkdir("/m");
   File f = LittleFS.open(IDX, "r");
   if (f) {

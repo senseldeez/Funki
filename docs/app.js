@@ -1,28 +1,39 @@
 // Funki – Sende-Website (statisch, läuft auf GitHub Pages)
 // Spricht über MQTT (WebSocket + TLS) mit dem Broker, genau wie die Geräte.
+// Im Repo stehen keine Namen und keine Zugangsdaten: Jede Person trägt Server, eigenen Namen und
+// die Adressen der Funkis auf ihrer eigenen Seite ein. Das bleibt nur in diesem Browser (localStorage).
 //
-// Topics (P = config.prefix, <dev> = Gerätename klein, z. B. "oma"):
+// Topics (P = Familien-Kennung, <dev> = Funki-Adresse, z. B. "kueche"):
 //   P/inbox/<dev>/<id>  retained: Kopfzeile (JSON) + "\n" + JPEG 240×240  -> Funki holt sie ab und löscht sie
 //   P/log/<dev>/<id>    retained: Eintrag für den Verlauf (mit Mini-Vorschau)
 //   P/evt/<dev>/<id>    retained, von Funki: angekommen / angesehen / gelesen / Reaktion
 //   P/status/<dev>      retained, von Funki: online, ungelesen, Empfang ...
 import CFG from './config.js';
 import { createFace, MOODS } from './face.js';
-import { decryptSecret } from './crypto.js';
+import { encryptSecret, decryptSecret } from './crypto.js';
+import { createGlow, MOOD_ANIM, LEGEND, ERRORS } from './glow.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const P = CFG.prefix;
 const MAX_JPEG = 24000;
+const COLORS = ['#35c27e', '#ff5fa2', '#4a9dff', '#ffb020', '#9b7bff', '#ff6b4a', '#1fc7c7', '#c45ad8'];
 
-// Gleiche Regel wie in der Firmware: "Oma Gisela" -> "oma-gisela"
+// Gleiche Regel wie in der Firmware: "Küche oben" -> "kueche-oben"
 export function devId(name) {
   return String(name).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
-const FAM = CFG.familie.map((m) => ({ ...m, id: devId(m.name) }));
-const byId = (id) => FAM.find((m) => m.id === id);
-const personColor = (name) => (FAM.find((m) => m.name === name) || {}).farbe || '#ffb547';
+
+// ---------- Einstellungen (nur in diesem Browser) ----------
+const KEY = 'funki.settings';
+const blank = () => ({ server: { url: '', user: '', pass: '' }, prefix: '', me: { name: '', color: COLORS[0], funki: '' }, contacts: [] });
+let SET = (() => { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch { return blank(); } })();
+const saveSet = () => localStorage.setItem(KEY, JSON.stringify(SET));
+const ready = () => SET.server.url && SET.prefix && SET.me.name;
+let P = SET.prefix;
+const contactById = (id) => SET.contacts.find((c) => c.id === id);
+const myColor = () => SET.me.color || COLORS[0];
+const randKey = () => 'funki-' + Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 8);
 
 // ---------- Kleinkram ----------
 let toastT = 0;
@@ -47,15 +58,7 @@ const ago = (ts) => {
 const logo = createFace($('#logo'));
 logo.start();
 
-// ---------- Anmelden ----------
-let creds = null;   // {url, user, pass}
-let me = localStorage.getItem('funki.me') || '';
-
-async function login(pw) {
-  if (!CFG.zugang) return { url: CFG.testBroker, user: '', pass: '' };
-  return decryptSecret(CFG.zugang, pw);
-}
-
+// ---------- Ansichten ----------
 function showView(id) {
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== id;
   const inApp = ['vSend', 'vHist', 'vDevs'].includes(id);
@@ -64,57 +67,119 @@ function showView(id) {
   pressGroup($('#nav'), 'v', id);
   if (id === 'vHist') { seenHist = Date.now() / 1000; renderHist(); }
   if (id === 'vDevs') renderDevs();
+  if (id === 'vSetup') fillSetup();
   window.scrollTo(0, 0);
 }
+$('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); });
+$('#meWrap').addEventListener('click', () => showView('vSetup'));
 
-async function boot() {
-  $('#me').innerHTML = FAM.map((m) => `<option>${esc(m.name)}</option>`).join('');
-  const saved = localStorage.getItem('funki.pw');
-  if (CFG.zugang && !saved) return askPassword();
-  try { creds = await login(saved || ''); } catch { localStorage.removeItem('funki.pw'); return askPassword(); }
-  afterLogin();
+function boot() {
+  const m = location.hash.match(/#import=([^&]+)/);
+  if (m) return askImport(decodeURIComponent(m[1]));
+  if (!ready()) return showView('vSetup');
+  start();
 }
-
-let hello = null;
-function askPassword() {
-  showView('vLogin');
-  hello = hello || createFace($('#hello'));
-  hello.play('wake');
-  $('#pw').focus();
-}
-$('#loginForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  $('#loginErr').textContent = '';
-  const pw = $('#pw').value;
-  try {
-    creds = await login(pw);
-    if ($('#remember').checked) localStorage.setItem('funki.pw', pw);
-    hello.play('love', () => afterLogin());
-  } catch {
-    $('#loginErr').textContent = 'Das Passwort stimmt leider nicht.';
-    hello.play('miss');
-  }
-});
-
-function afterLogin() {
-  if (hello) hello.stop();
-  if (!me || !FAM.some((m) => m.name === me)) return askWho();
-  $('#me').value = me;
+function start() {
+  P = SET.prefix;
+  $('#meName').textContent = SET.me.name;
+  $('#meDot').style.background = myColor();
+  if (client) { client.end(true); client = null; logs.clear(); evts.clear(); status.clear(); }
   connect();
   initComposer();
-  showView('vSend');
+  renderTo();
+  showView(SET.contacts.length ? 'vSend' : 'vSetup');
 }
-function askWho() {
-  showView('vWho');
-  $('#who').innerHTML = FAM.map((m) => `<button type="button" data-n="${esc(m.name)}"><span class="dot" style="background:${m.farbe}"></span>${esc(m.name)}</button>`).join('');
+
+// ---------- Einrichtung ----------
+let draftContacts = [];
+function fillSetup() {
+  $('#sUrl').value = SET.server.url; $('#sUser').value = SET.server.user; $('#sPass').value = SET.server.pass;
+  $('#sPrefix').value = SET.prefix || randKey();
+  $('#sName').value = SET.me.name;
+  $('#sFunki').value = SET.me.funki || '';
+  swatches($('#sColor'), COLORS, (v) => v === myColor(), 'c', 'Meine Farbe');
+  $('#sColor').dataset.v = myColor();
+  draftContacts = SET.contacts.map((c) => ({ ...c }));
+  renderContacts();
+  $('#setupErr').textContent = '';
+  $('#cancelSetup').hidden = !ready();
 }
-$('#who').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
-  me = b.dataset.n; localStorage.setItem('funki.me', me); afterLogin();
+function renderContacts() {
+  $('#contacts').innerHTML = draftContacts.length ? draftContacts.map((c, i) => `<li class="dv"><span class="dot" style="background:${esc(c.color)}"></span><div><b>${esc(c.name)}</b><div class="meta">Adresse: ${esc(c.id)}</div></div><button class="del" type="button" data-rm="${i}">entfernen</button></li>`).join('') : '<li class="note">Noch kein Funki eingetragen.</li>';
+}
+$('#sColor').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $('#sColor').dataset.v = b.dataset.c; pressGroup($('#sColor'), 'c', b.dataset.c); });
+$('#contacts').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; draftContacts.splice(+b.dataset.rm, 1); renderContacts(); });
+$('#addContact').addEventListener('click', () => {
+  const name = $('#cName').value.trim(), id = devId($('#cId').value || name);
+  if (!name || !id) { toast('Name und Adresse des Funki eintragen.'); return; }
+  if (draftContacts.some((c) => c.id === id)) { toast('Diese Adresse ist schon eingetragen.'); return; }
+  draftContacts.push({ name, id, color: COLORS[draftContacts.length % COLORS.length] });
+  $('#cName').value = ''; $('#cId').value = ''; renderContacts(); $('#cName').focus();
 });
-$('#me').addEventListener('change', (e) => { me = e.target.value; localStorage.setItem('funki.me', me); renderTo(); renderHist(); });
-$('#logout').addEventListener('click', () => { localStorage.removeItem('funki.pw'); localStorage.removeItem('funki.me'); location.reload(); });
-$('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); });
+$('#useTest').addEventListener('click', () => { $('#sUrl').value = CFG.testBroker; $('#sUser').value = ''; $('#sPass').value = ''; toast('Testserver eingetragen. Dort kann jeder mitlesen, nur zum Ausprobieren.', 4000); });
+$('#reroll').addEventListener('click', () => { $('#sPrefix').value = randKey(); });
+$('#cancelSetup').addEventListener('click', () => showView('vSend'));
+$('#forget').addEventListener('click', () => {
+  localStorage.removeItem(KEY); localStorage.removeItem('funki.seenHist');
+  if (client) { client.end(true); client = null; }
+  location.replace(location.pathname);
+});
+
+function testConnection(server) {
+  return new Promise((res) => {
+    const c = mqtt.connect(server.url, { username: server.user || undefined, password: server.pass || undefined, reconnectPeriod: 0, connectTimeout: 10000 });
+    const done = (ok, why) => { c.end(true); res({ ok, why }); };
+    c.on('connect', () => done(true));
+    c.on('error', (e) => done(false, e.message));
+    c.on('close', () => done(false, 'keine Verbindung'));
+  });
+}
+$('#setupForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const server = { url: $('#sUrl').value.trim(), user: $('#sUser').value.trim(), pass: $('#sPass').value };
+  const prefix = $('#sPrefix').value.trim().replace(/[#+\/\s]/g, '');
+  const name = $('#sName').value.trim();
+  if (!/^wss?:\/\//.test(server.url)) { $('#setupErr').textContent = 'Die Server-Adresse beginnt mit wss://'; return; }
+  if (!prefix) { $('#setupErr').textContent = 'Bitte eine Familien-Kennung eintragen.'; return; }
+  if (!name) { $('#setupErr').textContent = 'Wie heißt du?'; return; }
+  $('#setupErr').textContent = 'Teste die Verbindung …';
+  const t = await testConnection(server);
+  if (!t.ok) { $('#setupErr').textContent = 'Der Server antwortet nicht oder lehnt die Zugangsdaten ab (' + (t.why || '') + ').'; return; }
+  SET = { server, prefix, me: { name, color: $('#sColor').dataset.v || COLORS[0], funki: devId($('#sFunki').value) }, contacts: draftContacts };
+  saveSet();
+  $('#setupErr').textContent = '';
+  toast('Gespeichert.');
+  start();
+});
+
+// ---------- Einrichtung teilen (verschlüsselter Link) ----------
+$('#shareBtn').addEventListener('click', async () => {
+  const pw = $('#sharePw').value;
+  if (pw.length < 8) { toast('Bitte ein Passwort mit mindestens 8 Zeichen wählen.'); return; }
+  if (!ready()) { toast('Erst die Einrichtung speichern.'); return; }
+  const box = await encryptSecret({ server: SET.server, prefix: SET.prefix, contacts: SET.contacts }, pw);
+  const link = location.origin + location.pathname + '#import=' + encodeURIComponent(btoa(JSON.stringify(box)));
+  $('#shareOut').value = link; $('#shareOut').hidden = false; $('#shareOut').select();
+  try { await navigator.clipboard.writeText(link); toast('Link kopiert. Das Passwort sagst du getrennt dazu.', 4000); } catch { toast('Link markiert, bitte kopieren.'); }
+});
+let hello = null;
+function askImport(code) {
+  showView('vImport');
+  if (!hello) { hello = createFace($('#hello')); hello.start(); }
+  $('#importForm').onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const data = await decryptSecret(JSON.parse(atob(code)), $('#importPw').value);
+      SET.server = data.server; SET.prefix = data.prefix;
+      for (const c of data.contacts || []) if (!contactById(c.id)) SET.contacts.push(c);
+      saveSet();
+      history.replaceState(null, '', location.pathname);
+      toast('Übernommen. Jetzt noch deinen Namen eintragen.', 4000);
+      showView('vSetup');
+    } catch { $('#importErr').textContent = 'Das Passwort passt nicht zu diesem Link.'; }
+  };
+  $('#importSkip').onclick = () => { history.replaceState(null, '', location.pathname); boot(); };
+}
 
 // ---------- MQTT ----------
 let client = null;
@@ -128,9 +193,9 @@ function setConn(s, text) { const c = $('#conn'); c.dataset.s = s; c.textContent
 function connect() {
   if (client) return;
   setConn('wait', 'verbinde …');
-  client = mqtt.connect(creds.url, {
-    username: creds.user || undefined, password: creds.pass || undefined,
-    clientId: 'web-' + devId(me) + '-' + Math.random().toString(16).slice(2, 8),
+  client = mqtt.connect(SET.server.url, {
+    username: SET.server.user || undefined, password: SET.server.pass || undefined,
+    clientId: 'web-' + (devId(SET.me.name) || 'x') + '-' + Math.random().toString(16).slice(2, 8),
     clean: true, reconnectPeriod: 3000, connectTimeout: 15000, protocolVersion: 4,
   });
   client.on('connect', () => {
@@ -176,12 +241,11 @@ const PENS = ['#1f1a24', '#ffffff', '#ff4f7b', '#ffb547', '#ffd84a', '#35c27e', 
 const SIZES = [3, 7, 14];
 const DBGS = [['paper', 'Papier'], ['night', 'Nacht'], ['grid', 'Kariert'], ['lines', 'Liniert'], ['photo', 'Foto']];
 const STICKERS = ['❤️', '⭐', '😀', '😘', '🎄', '🎁', '☀️', '🌙', '👍', '🐱'];
-const FXS = [['pulse', 'Pulsieren'], ['chase', 'Lauflicht'], ['heart', 'Herzschlag'], ['sparkle', 'Funkeln'], ['rainbow', 'Regenbogen']];
 
 const S = {
   kind: 'text', text: '', font: 'round', bg: 'night', align: 'center',
   tool: 'pen', pen: PENS[2], size: 7, dbg: 'paper', sticker: '❤️',
-  photo: null, zoom: 1, ox: 0, oy: 0, cap: '', mood: 'joy', fx: 'pulse', to: new Set(),
+  photo: null, zoom: 1, ox: 0, oy: 0, cap: '', mood: 'joy', to: new Set(),
 };
 const strokes = document.createElement('canvas'); strokes.width = strokes.height = W;
 const sx = strokes.getContext('2d');
@@ -193,13 +257,14 @@ function chips(el, items, isOn, attr) {
   el.innerHTML = items.map(([v, label, extra]) => `<button type="button" class="chip" data-${attr}="${esc(v)}" aria-pressed="${isOn(v)}">${extra || ''}${esc(label)}</button>`).join('');
 }
 function swatches(el, items, isOn, attr, title) {
-  el.innerHTML = items.map((v) => { const c = typeof v === 'string' ? v : v.bg || personColor(me); const n = typeof v === 'string' ? v : v.n; const id = typeof v === 'string' ? v : v.id;
+  el.innerHTML = items.map((v) => { const c = typeof v === 'string' ? v : v.bg || myColor(); const n = typeof v === 'string' ? v : v.n; const id = typeof v === 'string' ? v : v.id;
     return `<button type="button" class="sw" data-${attr}="${esc(id)}" aria-pressed="${isOn(id)}" aria-label="${esc(title || '')} ${esc(n)}" title="${esc(n)}" style="background:${c}"></button>`; }).join('');
 }
 
 function renderTo() {
-  const list = FAM.filter((m) => m.funki);
-  chips($('#to'), list.map((m) => { const st = status.get(m.id); const on = st && st.on; return [m.id, m.name + (m.name === me ? ' (ich)' : ''), `<span class="dot" style="background:${m.farbe};${on ? '' : 'opacity:.35'}"></span>`]; }), (v) => S.to.has(v), 'to');
+  for (const v of [...S.to]) if (!contactById(v)) S.to.delete(v);
+  chips($('#to'), SET.contacts.map((m) => { const st = status.get(m.id); const on = st && st.on; return [m.id, m.name + (m.id === SET.me.funki ? ' (ich)' : ''), `<span class="dot" style="background:${esc(m.color)};${on ? '' : 'opacity:.35'}"></span>`]; }), (v) => S.to.has(v), 'to');
+  $('#toEmpty').hidden = SET.contacts.length > 0;
 }
 
 let composerReady = false;
@@ -213,7 +278,6 @@ function initComposer() {
   chips($('#dbgs'), DBGS, (v) => v === S.dbg, 'd');
   chips($('#stickers'), STICKERS.map((s) => [s, s]), (v) => v === S.sticker, 'st');
   chips($('#moods'), Object.entries(MOODS).map(([k, n]) => [k, n]), (v) => v === S.mood, 'm');
-  chips($('#fxs'), FXS, (v) => v === S.fx, 'x');
 
   $('#to').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const v = b.dataset.to; S.to.has(v) ? S.to.delete(v) : S.to.add(v); b.setAttribute('aria-pressed', S.to.has(v)); });
   $('#kind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setKind(b.dataset.k); });
@@ -227,7 +291,6 @@ function initComposer() {
   $('#dbgs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.d === 'photo' && !S.photo) { setKind('photo'); toast('Erst ein Foto auswählen.'); return; } S.dbg = b.dataset.d; pressGroup($('#dbgs'), 'd', S.dbg); draw(); });
   $('#stickers').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.sticker = b.dataset.st; pressGroup($('#stickers'), 'st', S.sticker); });
   $('#moods').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.mood = b.dataset.m; pressGroup($('#moods'), 'm', S.mood); playMood(); });
-  $('#fxs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.fx = b.dataset.x; pressGroup($('#fxs'), 'x', S.fx); });
   $('#undo').addEventListener('click', () => { const u = undo.pop(); if (u) { sx.clearRect(0, 0, W, W); sx.putImageData(u, 0, 0); draw(); } });
   $('#clr').addEventListener('click', () => { pushUndo(); sx.clearRect(0, 0, W, W); draw(); });
   $('#ph').addEventListener('change', loadPhoto);
@@ -305,7 +368,7 @@ function layoutText(ctx, text, font, maxW, maxH) {
 }
 function paintText(ctx) {
   const bg = BGS.find((b) => b.id === S.bg) || BGS[0];
-  ctx.fillStyle = bg.bg || personColor(me); ctx.fillRect(0, 0, W, W);
+  ctx.fillStyle = bg.bg || myColor(); ctx.fillRect(0, 0, W, W);
   const font = FONTS.find((f) => f.id === S.font) || FONTS[0];
   const text = S.text.trim() || 'Hallo!';
   const pad = 16, L = layoutText(ctx, text, font, W - pad * 2, W - pad * 2);
@@ -391,26 +454,14 @@ function loadPhoto(e) {
 function playMood() {
   if (!previewFace) previewFace = createFace(pv, { still: false });
   faceShowing = true;
+  pvGlow.play(MOOD_ANIM[S.mood] || 'arrive', myColor());
   previewFace.play(S.mood || 'post', () => { previewFace.stop(); faceShowing = false; draw(); });
 }
 
 // ---------- Glowbar-Vorschau ----------
-const leds = [...document.querySelectorAll('#glowPv i')];
-function glowLoop() {
-  const t = performance.now(), c = personColor(me);
-  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
-  leds.forEach((el, i) => {
-    let f = 0;
-    if (S.fx === 'pulse') f = 0.12 + 0.88 * (Math.sin(t / 600) + 1) / 2;
-    else if (S.fx === 'chase') { const d = ((t / 110) % 11) - i; f = d >= 0 && d < 4 ? (1 - d / 4) ** 2 : 0.06; }
-    else if (S.fx === 'heart') { const p = (t % 1200) / 1000; f = 0.1 + 0.9 * Math.max(Math.exp(-p * 14), p > 0.25 ? Math.exp(-(p - 0.25) * 12) * 0.75 : 0); }
-    else if (S.fx === 'sparkle') { el._s = (el._s || 0) * 0.86; if (Math.random() < 0.07) el._s = 0.5 + Math.random() * 0.5; f = el._s; }
-    if (S.fx === 'rainbow') { el.style.background = `hsl(${(t / 10 + i * 45) % 360} 90% 60%)`; el.style.boxShadow = '0 0 10px currentColor'; return; }
-    el.style.background = `rgb(${58 + (r - 58) * f | 0},${68 + (g - 68) * f | 0},${64 + (b - 64) * f | 0})`;
-    el.style.boxShadow = f > 0.3 ? `0 0 ${12 * f}px rgba(${r},${g},${b},${f})` : 'none';
-  });
-  requestAnimationFrame(glowLoop);
-}
+// zeigt, was beim Empfänger passiert: Gefühl synchron zum Gesicht, danach Atmen in meiner Farbe (ungelesen)
+const pvGlow = createGlow([...document.querySelectorAll('#glowPv i')]);
+function glowLoop() { pvGlow.setBase('unread', [myColor()]); pvGlow.start(); }
 
 // ---------- Senden ----------
 async function toJpeg(maxBytes) {
@@ -429,22 +480,25 @@ async function send() {
   if (S.kind === 'photo' && !S.photo) { toast('Wähle erst ein Foto aus.'); return; }
   if (!client || !client.connected) { toast('Keine Verbindung zum Server. Gleich nochmal versuchen.'); return; }
   const btn = $('#send'); btn.disabled = true; btn.textContent = 'Sende …';
+  pvGlow.play('send', myColor());
   try {
     const { bytes, canvas } = await toJpeg(MAX_JPEG);
-    const th = thumb(canvas), ts = Math.floor(Date.now() / 1000), col = personColor(me);
+    const th = thumb(canvas), ts = Math.floor(Date.now() / 1000), col = myColor(), me = SET.me.name;
     const preview = S.kind === 'text' ? S.text.trim().replace(/\*/g, '').slice(0, 60) : S.kind === 'photo' ? (S.cap || 'Foto') : 'Zeichnung';
     for (const dev of S.to) {
       const id = ts.toString(36) + Math.random().toString(36).slice(2, 6);
-      const head = new TextEncoder().encode(JSON.stringify({ id, from: me, col, ts, mood: S.mood, fx: S.fx }) + '\n');
+      const head = new TextEncoder().encode(JSON.stringify({ id, from: me, col, ts, mood: S.mood }) + '\n');
       const payload = new Uint8Array(head.length + bytes.length); payload.set(head); payload.set(bytes, head.length);
       await publish(`${P}/inbox/${dev}/${id}`, payload, { qos: 1, retain: true });
-      await publish(`${P}/log/${dev}/${id}`, JSON.stringify({ id, from: me, to: (byId(dev) || {}).name || dev, col, ts, mood: S.mood, fx: S.fx, kind: S.kind, text: preview, size: bytes.length, thumb: th }), { qos: 1, retain: true });
+      await publish(`${P}/log/${dev}/${id}`, JSON.stringify({ id, from: me, to: (contactById(dev) || {}).name || dev, col, ts, mood: S.mood, kind: S.kind, text: preview, size: bytes.length, thumb: th }), { qos: 1, retain: true });
     }
-    const names = [...S.to].map((d) => (byId(d) || {}).name || d).join(', ');
+    const names = [...S.to].map((d) => (contactById(d) || {}).name || d).join(', ');
     toast(`Unterwegs zu ${names} (${(bytes.length / 1024).toFixed(1).replace('.', ',')} KB)`);
     $('#size').textContent = `zuletzt ${(bytes.length / 1024).toFixed(1).replace('.', ',')} KB`;
     logo.play('post');
+    pvGlow.sendResult(true);
   } catch (e) {
+    pvGlow.sendResult(false);
     console.error(e); toast('Senden hat nicht geklappt: ' + e.message, 5000);
   } finally { btn.disabled = false; btn.textContent = 'Senden'; }
 }
@@ -455,10 +509,10 @@ const RE = { heart: '❤️', like: '👍', laugh: '😂', kiss: '😘' };
 let histFilter = 'all';
 $('#histFilter').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; histFilter = b.dataset.h; pressGroup($('#histFilter'), 'h', histFilter); renderHist(); });
 function renderHist() {
-  const meId = devId(me);
+  const me = SET.me.name, meId = SET.me.funki;
   let items = [...logs.values()].sort((a, b) => b.ts - a.ts);
   if (histFilter === 'mine') items = items.filter((x) => x.from === me);
-  if (histFilter === 'me') items = items.filter((x) => x.dev === meId);
+  if (histFilter === 'me') items = meId ? items.filter((x) => x.dev === meId) : [];
   items = items.slice(0, 80);
   $('#histEmpty').hidden = items.length > 0;
   $('#hist').innerHTML = items.map((x) => {
@@ -482,14 +536,46 @@ $('#hist').addEventListener('click', async (e) => {
 
 // ---------- Geräte ----------
 function renderDevs() {
-  $('#devs').innerHTML = FAM.filter((m) => m.funki).map((m) => {
+  $('#devs').innerHTML = SET.contacts.map((m) => {
     const st = status.get(m.id);
     const on = st && st.on;
     const meta = !st ? 'noch nie verbunden' : on
       ? `${st.unread ? st.unread + ' ungelesen · ' : ''}${st.n ?? 0} gespeichert · Empfang ${Math.max(0, Math.min(100, 2 * (st.rssi + 100)))} %`
       : 'zuletzt ' + ago(st.t);
-    return `<li class="dv"><span class="dot" style="background:${m.farbe}"></span><div><b>${esc(m.name)}</b><div class="meta">${esc(meta)}${st && st.v ? ' · v' + esc(st.v) : ''}</div></div><span class="${on ? 'on' : 'off'}">${on ? 'online' : 'offline'}</span></li>`;
+    const err = st && st.on && st.err ? ` · Fehler E${st.err}` : '';
+    return `<li class="dv"><span class="dot" style="background:${esc(m.color)}"></span><div><b>${esc(m.name)}</b><div class="meta">Adresse ${esc(m.id)} · ${esc(meta)}${esc(err)}${st && st.v ? ' · v' + esc(st.v) : ''}</div></div><span class="${on ? 'on' : 'off'}">${on ? 'online' : 'offline'}</span></li>`;
   }).join('');
 }
+
+// ---------- Legende der Glowbar ----------
+function legendItem(x, glows) {
+  const li = document.createElement('li');
+  li.innerHTML = `<div class="glow mini">${'<i></i>'.repeat(8)}</div><div><b>${esc(x.t)}</b><div class="meta">${esc(x.d)}</div></div>`;
+  const g = createGlow([...li.querySelectorAll('i')]);
+  glows.push({ g, x });
+  return li;
+}
+(() => {
+  const glows = [];
+  for (const x of LEGEND) $('#legend').append(legendItem(x, glows));
+  for (const x of ERRORS) $('#errLegend').append(legendItem({ ...x, t: `E${x.code} · ${x.t}` }, glows));
+  let timer = 0;
+  const run = () => {   // Ereignisse wiederholen, damit man sie sieht
+    for (const { g, x } of glows) {
+      if (x.code) g.setBase('error', [], x.code);
+      else if (x.base) g.setBase(x.base, x.base === 'unread' ? ['#ff5fa2', '#4a9dff'] : []);
+      else g.setBase('idle');
+      if (x.anim) g.play(x.anim, x.anim === 'send' ? '#ff3f7f' : '#35c27e');
+      if (x.anim === 'send') setTimeout(() => g.sendResult(true), 1500);
+      if (x.hold) { let p = 0; const iv = setInterval(() => { p += 0.04; g.hold(p > 1 ? 0 : p); if (p > 1.3) clearInterval(iv); }, 40); }
+    }
+  };
+  $('#legend').closest('details').addEventListener('toggle', (e) => {
+    const open = e.target.open;
+    for (const { g } of glows) open ? g.start() : g.stop();
+    clearInterval(timer);
+    if (open) { run(); timer = setInterval(run, 4500); }
+  });
+})();
 
 boot();

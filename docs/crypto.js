@@ -1,5 +1,5 @@
-// Broker-Zugangsdaten verschlüsselt ablegen: AES-GCM mit einem Schlüssel aus dem Familienpasswort (PBKDF2).
-// Im öffentlichen Repo steht nur der verschlüsselte Block; wer das Passwort nicht kennt, kann nichts damit anfangen.
+// Einrichtung verschlüsselt teilen: AES-GCM mit einem Schlüssel aus einem Passwort (PBKDF2).
+// Der Link enthält nur den verschlüsselten Block; wer das Passwort nicht kennt, kann nichts damit anfangen.
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = (u8) => btoa(String.fromCharCode(...u8));
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));

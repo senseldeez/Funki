@@ -22,6 +22,7 @@ static bool screenOff = false, barShown = false, resetShown = false;
 static int reactSel = 0;
 static volatile bool arrived = false;
 static char arrivedFrom[20];
+static uint32_t arrivedCol = COL_AMBER;
 
 static const char* REACT_ID[] = {"heart", "like", "laugh", "kiss"};
 static const char* REACT_TXT[] = {"Herz", "Super", "Lachen", "Kuss"};
@@ -50,9 +51,14 @@ static void setMode(Mode m) {
 
 static void backlight(uint8_t v) { tft.setBrightness(v); }
 
-// ---------- Glowbar aus dem Nachrichtenstand ableiten ----------
+// ---------- Glowbar: Grundzustand aus Netz, Fehlern und Nachrichten ableiten ----------
+static uint8_t currentError() { return store::ok() ? net::error() : (uint8_t)net::E_STORAGE; }
+
 static void updateGlowBase() {
-  if (net::portalActive()) { glow::setBase(glow::SETUP, 0x3a7bff); return; }
+  if (net::portalActive()) { glow::setBase(glow::B_SETUP); return; }
+  uint8_t err = currentError();
+  if (err) { glow::setBase(glow::B_ERROR, nullptr, 0, err); return; }
+  if (!net::mqttOk()) { glow::setBase(glow::B_CONNECT); return; }
   uint32_t cols[GLOW_COUNT];
   uint8_t n = 0;
   int newest = -1;
@@ -64,8 +70,17 @@ static void updateGlowBase() {
     for (uint8_t k = 0; k < n; k++) dup |= cols[k] == m->col;
     if (!dup && n < GLOW_COUNT) cols[n++] = m->col;
   }
-  if (newest < 0) glow::setBase(glow::OFF, 0u);
-  else glow::setBase(glow::fromName(store::at(newest)->fx), cols, n);
+  if (newest >= 0) glow::setBase(glow::B_UNREAD, cols, n);
+  else if (mode == M_SLEEP && screenOff) glow::setBase(glow::B_OFF);
+  else glow::setBase(glow::B_IDLE);     // wach: nie ganz aus, nur ein ruhiges Atmen
+}
+
+// Funkis Gesicht und Glowbar spielen dasselbe Gefühl
+static void feel(face::Clip c, uint32_t col = COL_AMBER) {
+  face::play(c);
+  static const glow::Anim G[] = {glow::A_NONE, glow::A_ARRIVE, glow::A_LOVE, glow::A_LAUGH, glow::A_MISS, glow::A_WINK,
+                                 glow::A_NOD, glow::A_SLEEP, glow::A_WAKE, glow::A_PARTY, glow::A_JOY};
+  if (c < sizeof(G) / sizeof(G[0]) && G[c] != glow::A_NONE) glow::play(G[c], col);
 }
 
 // ---------- Bildschirme ----------
@@ -173,14 +188,19 @@ static void drawStatus() {
   tft.drawFastHLine(12, 40, 216, c565(0x8a6230));
   tft.setFont(&fonts::FreeSans9pt7b);
   char l[64];
-  int y = 50;
+  int y = 48;
   auto row = [&](const char* k, const String& v, bool ok) {
     tft.setTextColor(c565(0xc9d2ff));
     tft.drawString(k, 12, y);
     tft.setTextColor(ok ? c565(COL_CREAM) : c565(0xff7f73));
     tft.drawString(v.c_str(), 100, y);
-    y += 23;
+    y += 21;
   };
+  uint8_t err = currentError();
+  if (err) snprintf(l, sizeof(l), "E%d %s", err, net::errorText(err));
+  row("Fehler", err ? String(l) : String("keiner"), !err);
+  row("Adresse", net::deviceId(), true);
+  row("Kennung", net::prefix()[0] ? String(net::prefix()) : String("fehlt"), net::prefix()[0]);
   row("WLAN", net::wifiOk() ? de(net::wifiName()) : String("getrennt"), net::wifiOk());
   if (net::wifiOk()) {
     int q = constrain(2 * (net::rssi() + 100), 0, 100);
@@ -192,8 +212,6 @@ static void drawStatus() {
   row("Post", l, true);
   snprintf(l, sizeof(l), "%u KB frei", (unsigned)(store::fsFree() / 1024));
   row("Speicher", l, store::fsFree() > MIN_FS_FREE);
-  snprintf(l, sizeof(l), "%u KB frei", (unsigned)(ESP.getFreeHeap() / 1024));
-  row("RAM", l, ESP.getFreeHeap() > 30000);
   row("Version", FW_VERSION, true);
   tft.setFont(&fonts::Font0);
   tft.setTextColor(c565(0x8a6230));
@@ -211,7 +229,7 @@ static void drawSetup() {
   tft.drawString("WLAN einrichten", 12, 10);
   tft.drawFastHLine(12, 40, 216, c565(0x8a6230));
   tft.setFont(&fonts::FreeSans9pt7b);
-  const char* lines[] = {"1. Am Handy das WLAN", "   \"Funki-Setup\" waehlen.", "2. Die Seite oeffnet sich", "   von selbst (sonst", "   192.168.4.1 aufrufen).", "3. Heim-WLAN, Passwort und", "   Namen eintragen.", "4. Speichern. Fertig!"};
+  const char* lines[] = {"1. Am Handy das WLAN", "   \"Funki-Setup\" waehlen.", "2. Die Seite oeffnet sich", "   von selbst (sonst", "   192.168.4.1 aufrufen).", "3. WLAN, Funki-Name und", "   Server-Daten eintragen.", "4. Speichern. Fertig!"};
   int y = 52;
   for (auto s : lines) {
     tft.setTextColor(s[0] == ' ' ? c565(0xc9d2ff) : c565(COL_CREAM));
@@ -268,13 +286,13 @@ static void openUnread(int i) {   // erst Funkis Gefühl, dann das Bild
   Meta* m = store::at(i);
   setMode(M_INTRO);
   face::redrawAll();
-  face::play(face::clipForMood(m->mood));
+  feel(face::clipForMood(m->mood), m->col);
 }
 
 static void toFace(face::Clip c = face::NONE) {
   setMode(M_FACE);
   face::redrawAll();
-  if (c != face::NONE) face::play(c);
+  if (c != face::NONE) feel(c);
 }
 
 static void markRead(int i) {
@@ -321,6 +339,7 @@ static void onMessage(const char* id, const uint8_t* data, size_t len) {
   if (ok) {
     net::queueEvent(m.id);
     strlcpy(arrivedFrom, m.from, sizeof(arrivedFrom));
+    arrivedCol = m.col;
     arrived = true;
   }
 }
@@ -340,7 +359,8 @@ static void handle(buttons::Event e) {
     tft.setTextDatum(middle_center);
     tft.drawString("WLAN vergessen...", 120, 110);
     tft.drawString("Neustart", 120, 140);
-    glow::flash(glow::ERROR_BLINK, 0xff2020, 3000);
+    glow::hold(0, 0);
+    glow::play(glow::A_RESET);
     for (int i = 0; i < 40; i++) { glow::update(); delay(25); }
     net::resetWifi();
     return;
@@ -349,6 +369,7 @@ static void handle(buttons::Event e) {
     screenOff = false;
     backlight(BL_ON);
     toFace(face::WAKE);
+    updateGlowBase();
     return;
   }
   if (mode == M_SETUP) { if (e == AB_SHORT) { setMode(M_STATUS); drawStatus(); } return; }
@@ -363,14 +384,14 @@ static void handle(buttons::Event e) {
         int u = store::firstUnread();
         if (u >= 0) openUnread(u);
         else if (store::count()) showMsg(store::count() - 1, M_MSG);
-        else face::play(face::WINK);
+        else feel(face::WINK);
       } else if (e == A_LONG) {
         if (store::count()) showMsg(store::count() - 1, M_ARCHIVE);
-        else face::play(face::MISS);
+        else feel(face::MISS);
       } else if (e == B_SHORT) {
-        face::play(face::NOD);
+        feel(face::NOD);
       } else if (e == B_LONG) {
-        face::play(face::LOVE);
+        feel(face::LOVE);
       }
       break;
 
@@ -381,7 +402,9 @@ static void handle(buttons::Event e) {
         else toFace(face::JOY);
       } else if (e == B_SHORT) {
         markRead(cur);
-        toFace(face::NOD);
+        toFace();
+        face::play(face::NOD);
+        glow::play(glow::A_READ, store::at(cur)->col);
       } else if (e == B_LONG) {
         reactFrom = mode; reactSel = 0; setMode(M_REACT); drawReact();
       } else if (e == A_LONG) {
@@ -390,7 +413,7 @@ static void handle(buttons::Event e) {
       break;
 
     case M_ARCHIVE:
-      if (e == A_SHORT) { if (cur > 0) showMsg(cur - 1, M_ARCHIVE); else face::play(face::NONE); }
+      if (e == A_SHORT) { if (cur > 0) showMsg(cur - 1, M_ARCHIVE); }
       else if (e == B_SHORT) { if (cur < store::count() - 1) showMsg(cur + 1, M_ARCHIVE); }
       else if (e == A_LONG) toFace();
       else if (e == B_LONG) { reactFrom = mode; reactSel = 0; setMode(M_REACT); drawReact(); }
@@ -404,9 +427,11 @@ static void handle(buttons::Event e) {
         m->state = ST_SEEN;   // damit markRead den neuen Zustand meldet
         markRead(cur);
         Serial.printf("[ui] Reaktion %s an %s\n", REACT_ID[reactSel], m->from);
-        glow::flash(glow::RAINBOW, 0, 2500);
         static const face::Clip RC[] = {face::LOVE, face::NOD, face::LAUGH, face::LOVE};
-        toFace(RC[reactSel]);
+        static const uint32_t RCOL[] = {0xff3f7f, 0xffd84a, 0xffd84a, 0xff5fa2};
+        toFace();
+        face::play(RC[reactSel]);
+        glow::play(glow::A_SEND, RCOL[reactSel]);   // füllt sich, dann grün (angekommen) oder rot
       } else if (e == A_LONG) {
         setMode(reactFrom);
         drawMessage(cur, true);
@@ -430,14 +455,13 @@ void setup() {
   store::begin();
   face::begin();
   face::setSignal(.1f);
-  glow::setBase(glow::SCAN, 0u);
+  glow::setBase(glow::B_CONNECT);
   net::begin(onMessage);
   if (net::portalActive()) { setMode(M_SETUP); drawSetup(); }
   updateGlowBase();
-  if (!net::portalActive()) glow::setBase(glow::SCAN, 0u);
-  face::play(face::WAKE);
+  feel(face::WAKE);
   lastInput = millis();
-  Serial.printf("[funki] Name '%s' (Topic-Teil '%s'), Heap %u KB\n", net::deviceName(), net::deviceId(), (unsigned)(ESP.getFreeHeap() / 1024));
+  Serial.printf("[funki] Name '%s' (Adresse '%s', Kennung '%s'), Heap %u KB\n", net::deviceName(), net::deviceId(), net::prefix(), (unsigned)(ESP.getFreeHeap() / 1024));
 }
 
 void loop() {
@@ -464,13 +488,19 @@ void loop() {
   if (arrived) {
     arrived = false;
     updateGlowBase();
-    if (mode == M_FACE && !screenOff) face::play(face::POST);
+    if (mode == M_FACE && !screenOff) feel(face::POST, arrivedCol);
+    else glow::play(glow::A_ARRIVE, arrivedCol);
     net::publishStatus();
   }
 
   // Tasten
   buttons::Event e = buttons::poll();
   float cp = buttons::chordProgress();
+  // langer Druck: Glowbar füllt sich als Fortschrittsbalken (erst nach kurzer Zeit, damit Tipps ruhig bleiben)
+  float hp = buttons::holdProgress();
+  if (cp > .25f) glow::hold((cp - .25f) / .75f, 0xff1a1a);
+  else if (hp > .2f) glow::hold((hp - .2f) / .8f, COL_AMBER);
+  else glow::hold(0, 0);
   if (cp > .15f && mode != M_SLEEP) { drawResetBar(cp); resetShown = true; }
   else if (resetShown && !buttons::anyDown()) { resetShown = false; if (e == buttons::NONE) redraw(); }
   handle(e);
@@ -492,7 +522,7 @@ void loop() {
       if (now - modeT0 > STATUS_TIMEOUT_MS) toFace();
       break;
     case M_FACE:
-      if (now - lastInput > SLEEP_AFTER_MS && !face::busy()) { setMode(M_SLEEP); face::play(face::SLEEP); }
+      if (now - lastInput > SLEEP_AFTER_MS && !face::busy()) { setMode(M_SLEEP); feel(face::SLEEP); }
       break;
     case M_SLEEP:
       if (!screenOff && now - modeT0 > 3500) { screenOff = true; backlight(0); Serial.println("[ui] Display aus"); }
@@ -504,6 +534,8 @@ void loop() {
     face::update();
     if (!screenOff) backlight((uint8_t)(BL_ON * constrain(face::brightness(), .2f, 1.f)));
   }
+  static uint32_t lastBase = 0;
+  if (now - lastBase > 250) { lastBase = now; updateGlowBase(); }
   glow::setDim(mode == M_SLEEP);
   glow::update();
   delay(1);

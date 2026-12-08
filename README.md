@@ -24,8 +24,23 @@ tools/      Wokwi-Simulation per Skript
   Funki muss deshalb keine Schriften oder Emojis kennen, nur JPEG anzeigen.
 - Jede Nachricht hat ihr eigenes retained Topic. Ist ein Funki offline, wartet die Nachricht auf dem Broker,
   bis er wieder da ist. Danach liegt sie im Flash des Geräts (ca. 80 Bilder) und wird am Broker gelöscht.
-- `P` ist der Topic-Anfang aus `docs/config.js` (`prefix`) und `firmware/include/secrets.h` (`TOPIC_PREFIX`).
-  `<funki>` ist der Name, der beim Einrichten des Geräts eingegeben wird, klein geschrieben (`Oma` → `oma`).
+- `P` ist die **Familien-Kennung**, `<funki>` die **Funki-Adresse**: der Name, der beim Einrichten des Geräts
+  eingegeben wird, klein geschrieben (`Küche` → `kueche`). Funki zeigt beides unter A+B (Status).
+
+## Keine Namen, keine Zugangsdaten im Repo
+
+Das Repo ist öffentlich und enthält deshalb nichts Persönliches. Alles wird beim Einrichten eingegeben:
+
+- **Website:** Beim ersten Öffnen fragt sie nach Server (WebSocket-Adresse, Benutzer, Passwort), Familien-Kennung,
+  eigenem Namen und Farbe und den Funkis, an die man schicken will (Name + Funki-Adresse). Das bleibt nur im
+  `localStorage` dieses Browsers und lässt sich unter ⚙ ändern oder ganz vergessen.
+- **Weitergeben:** Unter ⚙ → „Einrichtung mit anderen teilen“ entsteht ein Link mit Server, Kennung und Empfängern,
+  verschlüsselt mit einem Passwort (AES-GCM, Schlüssel per PBKDF2). Link und Passwort getrennt schicken. Wer den Link
+  öffnet, gibt das Passwort ein und trägt nur noch seinen eigenen Namen ein.
+- **Funki:** Server-Adresse, Port, Benutzer, Passwort und Familien-Kennung werden auf der WLAN-Einrichtungsseite
+  eingegeben und im Flash des Geräts gespeichert. Bei Adressen auf `*.hivemq.cloud` prüft Funki das Zertifikat.
+
+Zum Ausprobieren gibt es den öffentlichen Testserver `broker.hivemq.com` (ohne Passwort, jeder kann mitlesen).
 
 ## Bedienung am Gerät
 
@@ -33,25 +48,56 @@ tools/      Wokwi-Simulation per Skript
 |---|---|
 | A kurz | Aufwecken, neue Nachricht öffnen (erst spielt Funki das gewählte Gefühl), weiter |
 | A lang | Archiv: A älter, B neuer, A lang zurück |
-| B kurz | Gelesen (Funki nickt, Glowbar geht aus) |
+| B kurz | Gelesen (Funki nickt, das Licht zieht sich zusammen) |
 | B lang | Reaktion: A wählt ❤️ 👍 😂 😘, B schickt, A lang bricht ab |
 | A+B kurz | Status: WLAN, Server, Post, Speicher |
 | A+B 2 s | WLAN vergessen und neu einrichten |
 
-Nach 60 s ohne Tastendruck schläft Funki ein (Display aus). Ungelesene Post zeigt dann nur noch die Glowbar,
-in der Farbe des Absenders (mehrere Absender teilen sich die Leiste) und mit dem gewählten Effekt.
+Nach 60 s ohne Tastendruck schläft Funki ein (Display aus). Ungelesene Post zeigt dann nur noch die Glowbar.
+
+## Was die Glowbar sagt
+
+Die Leiste spricht immer dieselbe Sprache. Die Website zeigt alles live unter *Funkis → Was die Glowbar sagt*.
+
+| Licht | Bedeutung |
+|---|---|
+| ganz schwaches, langsames warmes Atmen | Funki ist wach, nichts Neues (nie ganz aus, solange das Display an ist) |
+| Atmen in der Farbe des Absenders | ungelesene Post; mehrere Absender teilen sich die Leiste |
+| Licht läuft von rechts herein | Post kommt gerade an |
+| zieht sich zur Mitte zusammen | gelesen |
+| füllt sich von links, dann grün | Reaktion gesendet und angekommen (rot = gerade kein Netz, wird nachgeholt) |
+| füllt sich wie ein Balken beim Halten | langer Druck; voll = loslassen. Rot bei A+B = WLAN-Reset |
+| ein Licht wandert hin und her | verbindet sich |
+| blaues Atmen | Einrichtung offen (WLAN „Funki-Setup“) |
+| aus | schläft, nichts Neues |
+
+Beim Öffnen einer Nachricht spielt die Glowbar dasselbe Gefühl wie Funkis Gesicht: Liebe = rosa Herzschlag,
+Lachen = gelbes Hüpfen, Vermissen = Blau von außen nach innen mit „Träne“, Freude = warmes Funkeln,
+Party = Regenbogen, Zwinkern = kurzes Blinzeln rechts.
+
+### Fehlercodes: rote Lichter von links zählen
+
+| Code | Bedeutung | Was tun |
+|---|---|---|
+| E1 (1 rot) | WLAN nicht erreichbar (länger als 30 s) | Router an? WLAN-Passwort geändert? Sonst A+B 2 s halten und neu einrichten |
+| E2 (2 rot) | Server nicht erreichbar | Internet da? Server-Adresse und Port prüfen |
+| E3 (3 rot) | Server lehnt Benutzer/Passwort ab | A+B 2 s halten und Zugang neu eintragen |
+| E4 (4 rot) | Server-Daten fehlen | A+B 2 s halten und einrichten |
+| E5 (5 rot) | Speicher (Flash) defekt | Stecker ziehen und wieder einstecken, sonst neu flashen |
+
+Der Code steht auch auf dem Statusbildschirm (A+B kurz) und, solange Funki online ist, auf der Website.
 
 ## Firmware bauen und flashen
 
 Voraussetzung: [PlatformIO](https://platformio.org/) (z. B. als VS-Code-Erweiterung).
 
-1. `firmware/include/secrets.example.h` nach `firmware/include/secrets.h` kopieren und ausfüllen
-   (HiveMQ-Cloud-Adresse, Geräte-Benutzer, Passwort, `MQTT_TLS_CHECK 1`, gleicher `TOPIC_PREFIX` wie in `docs/config.js`).
-   `secrets.h` steht in `.gitignore` und landet nie im Repo. Ohne `secrets.h` baut die Firmware mit dem
-   öffentlichen Testbroker (nur zum Ausprobieren, dort kann jeder mitlesen).
-2. XIAO per USB-C anschließen, dann im Ordner `firmware`: `pio run -e xiao -t upload`
-3. Beim ersten Start zeigt Funki „WLAN einrichten“. Am Handy das WLAN **Funki-Setup** wählen, Heim-WLAN
-   eintragen und bei „Wem gehört dieser Funki?“ den Namen genau wie in `docs/config.js` eingeben.
+1. XIAO per USB-C anschließen, dann im Ordner `firmware`: `pio run -e xiao -t upload`
+2. Beim ersten Start zeigt Funki „WLAN einrichten“ (Glowbar atmet blau). Am Handy das WLAN **Funki-Setup** wählen,
+   „Configure WiFi“, Heim-WLAN und Passwort, dann Name des Funki, Server-Adresse (ohne `wss://`, z. B.
+   `abc123.s1.eu.hivemq.cloud`), Port `8883`, Benutzer, Passwort und Familien-Kennung eintragen. Speichern.
+3. Auf der Website unter ⚙ den Funki mit seiner Adresse als Empfänger eintragen.
+
+Im Flash stehen danach WLAN und Server-Zugang; A+B 2 s löscht beides wieder.
 
 Zusätzlich entsteht `firmware/.pio/build/xiao/firmware-merged.bin` (ein Abbild ab Adresse 0x0).
 
@@ -62,7 +108,8 @@ in `display.h`); sehen sie wie ein Negativ aus, dort auf `false` setzen.
 ## Simulation in Wokwi
 
 Wokwi kennt kein ST7789, darum gibt es die Umgebung `sim` mit einem ILI9341 (gleiche Grafikbefehle,
-benutzt wird nur der obere 240×240-Bereich) und dem offenen WLAN „Wokwi-GUEST“.
+benutzt wird nur der obere 240×240-Bereich), dem offenen WLAN „Wokwi-GUEST“ und dem öffentlichen Testserver
+(Funki-Adresse `test`, Kennung siehe `platformio.ini`).
 
 - VS Code: `pio run -e sim`, dann mit der Wokwi-Erweiterung `firmware/sim/wokwi.toml` starten.
 - Ohne VS Code, per Skript (Node + Playwright):
@@ -76,19 +123,11 @@ Die Website liegt komplett in `docs/` und braucht keinen Server.
 
 **Einschalten:** Repo auf GitHub → *Settings* → *Pages* → *Build and deployment*: Source **Deploy from a branch**,
 Branch **main**, Ordner **/docs** → *Save*. Nach ca. einer Minute ist sie unter
-`https://senseldeez.github.io/funki/` erreichbar.
+`https://senseldeez.github.io/Funki/` erreichbar (Groß-/Kleinschreibung wie der Repo-Name).
 
-**Zugangsdaten schützen:** Das Repo ist öffentlich. Deshalb stehen die Broker-Zugangsdaten nicht im Klartext
-in der Website, sondern mit dem Familienpasswort verschlüsselt (AES-GCM, Schlüssel per PBKDF2 aus dem Passwort):
-
-1. In HiveMQ Cloud zwei Zugänge anlegen: einen für die Geräte, einen für die Website.
-2. `https://senseldeez.github.io/funki/werkzeug.html` öffnen (oder lokal), WebSocket-Adresse
-   (`wss://<cluster>.s1.eu.hivemq.cloud:8884/mqtt`), Website-Benutzer, Passwort und das Familienpasswort eingeben.
-   Das Werkzeug testet die Verbindung und gibt einen verschlüsselten Block aus.
-3. Den Block in `docs/config.js` bei `zugang:` einsetzen, die Familie unter `familie:` eintragen, committen.
-
-Ab dann fragt die Website einmal nach dem Familienpasswort (und merkt es sich auf Wunsch). Wer es nicht kennt,
-kommt nicht an die Zugangsdaten. Ein langes Passwort aus mehreren Wörtern macht das Raten praktisch unmöglich.
+**HiveMQ Cloud:** Einen kostenlosen Serverless-Cluster anlegen, unter *Access Management* zwei Zugänge
+(einen für die Funkis, einen für die Website) erstellen. Die Website braucht die WebSocket-Adresse
+`wss://<cluster>.s1.eu.hivemq.cloud:8884/mqtt`, die Funkis die Adresse `<cluster>.s1.eu.hivemq.cloud` mit Port 8883.
 
 Lokal testen: im Ordner `docs` z. B. `python3 -m http.server` und `http://localhost:8000` öffnen.
 

@@ -1,6 +1,9 @@
 // WLAN (WiFiManager) + MQTT über TLS
 //
-// Topics (P = TOPIC_PREFIX, <dev> = Name dieses Funki, klein geschrieben):
+// Server, Zugang und Familien-Kennung werden beim Einrichten auf der WLAN-Seite eingegeben und im
+// Flash (Preferences) gespeichert – nichts davon steht im Code oder im Repo.
+//
+// Topics (P = Familien-Kennung, <dev> = Funki-Adresse = Name klein geschrieben, z. B. "kueche"):
 //   P/inbox/<dev>/<id>   retained, von der Website: Kopfzeile (JSON) + '\n' + JPEG
 //                        Funki speichert die Nachricht und löscht sie danach auf dem Broker
 //   P/evt/<dev>/<id>     retained, von Funki: {"st":"delivered|seen|read","t":...,"re":"heart"}
@@ -15,18 +18,19 @@
 #endif
 #include "modules.h"
 #include "root_ca.h"
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#include "secrets.example.h"
-#endif
 
 namespace net {
 
 static WiFiClientSecure tls;
+static WiFiClient plain;               // nur für Port 1883 (z. B. eigener Server im Heimnetz)
 static PubSubClient mqtt(tls);
 static MsgHandler handler = nullptr;
 static char name[20] = "";
+static char host[64] = "", user[48] = "", pass[64] = "", pfx[32] = "";
+static uint16_t port = 8883;
+static uint32_t wifiLostSince = 0;
+static uint8_t mqttFails = 0;
+static int lastRc = 0;
 static char devId[20] = "";
 static char topicBuf[96];
 static bool portal = false;
@@ -35,7 +39,7 @@ static bool statusDirty = false;
 
 #if !SIMULATION
 static WiFiManager wm;
-static WiFiManagerParameter* pName = nullptr;
+static WiFiManagerParameter *pName, *pHost, *pPort, *pUser, *pPass, *pPfx;
 #endif
 
 // ---------- Warteschlangen (Senden passiert in loop(), nie im Empfangs-Callback) ----------
@@ -68,7 +72,31 @@ uint32_t now() {
   return t > 1700000000 ? (uint32_t)t : 0;
 }
 
-// "Oma Gisela" -> "oma-gisela", Umlaute werden umschrieben
+const char* prefix() { return pfx; }
+const char* serverHost() { return host; }
+
+uint8_t error() {
+  if (portal) return E_NONE;
+  if (!host[0] || !pfx[0]) return E_CONFIG;
+  uint32_t lost = SIMULATION ? 90000 : 30000;
+  if (!wifiOk()) return (wifiLostSince && millis() - wifiLostSince > lost) ? E_WIFI : E_NONE;
+  if (mqtt.connected()) return E_NONE;
+  if (lastRc == MQTT_CONNECT_BAD_CREDENTIALS || lastRc == MQTT_CONNECT_UNAUTHORIZED) return E_LOGIN;
+  return mqttFails >= 2 ? E_SERVER : E_NONE;
+}
+
+const char* errorText(uint8_t e) {
+  switch (e) {
+    case E_WIFI: return "WLAN nicht erreichbar";
+    case E_SERVER: return "Server nicht erreichbar";
+    case E_LOGIN: return "Server-Zugang falsch";
+    case E_CONFIG: return "Server fehlt (einrichten)";
+    case E_STORAGE: return "Speicher defekt";
+    default: return "alles gut";
+  }
+}
+
+// "Küche oben" -> "kueche-oben", Umlaute werden umschrieben
 static void makeId(const char* in, char* out, size_t len) {
   size_t o = 0;
   for (const uint8_t* p = (const uint8_t*)in; *p && o + 2 < len; p++) {
@@ -88,13 +116,21 @@ static void makeId(const char* in, char* out, size_t len) {
   if (!o) snprintf(out, len, "funki-%04x", (unsigned)(ESP.getEfuseMac() & 0xFFFF));
 }
 
-static void loadName() {
+static void loadSettings() {
   Preferences pr;
   pr.begin("funki", true);
   String s = pr.getString("name", "");
+  strlcpy(host, pr.getString("host", "").c_str(), sizeof(host));
+  strlcpy(user, pr.getString("user", "").c_str(), sizeof(user));
+  strlcpy(pass, pr.getString("pass", "").c_str(), sizeof(pass));
+  strlcpy(pfx, pr.getString("pfx", "").c_str(), sizeof(pfx));
+  port = pr.getUShort("port", 8883);
   pr.end();
 #if SIMULATION
+  // Wokwi: öffentlicher Testserver (ohne Passwort, jeder kann mitlesen)
   if (!s.length()) s = "Test";
+  if (!host[0]) strlcpy(host, "broker.hivemq.com", sizeof(host));
+  if (!pfx[0]) strlcpy(pfx, SIM_PREFIX, sizeof(pfx));
 #endif
   strlcpy(name, s.c_str(), sizeof(name));
   makeId(name, devId, sizeof(devId));
@@ -109,28 +145,32 @@ static void onMqtt(char* topic, byte* payload, unsigned int len) {
 }
 
 static const char* T(const char* kind, const char* id = nullptr) {
-  if (id) snprintf(topicBuf, sizeof(topicBuf), "%s/%s/%s/%s", TOPIC_PREFIX, kind, devId, id);
-  else snprintf(topicBuf, sizeof(topicBuf), "%s/%s/%s", TOPIC_PREFIX, kind, devId);
+  if (id) snprintf(topicBuf, sizeof(topicBuf), "%s/%s/%s/%s", pfx, kind, devId, id);
+  else snprintf(topicBuf, sizeof(topicBuf), "%s/%s/%s", pfx, kind, devId);
   return topicBuf;
 }
 
 void publishStatus() {
   if (!mqtt.connected()) return;
   char js[200];
-  snprintf(js, sizeof(js), "{\"on\":1,\"name\":\"%s\",\"v\":\"%s\",\"rssi\":%d,\"unread\":%d,\"n\":%d,\"t\":%u,\"heap\":%u}",
-           name, FW_VERSION, rssi(), store::unreadCount(), store::count(), (unsigned)now(), (unsigned)ESP.getFreeHeap());
+  snprintf(js, sizeof(js), "{\"on\":1,\"name\":\"%s\",\"v\":\"%s\",\"rssi\":%d,\"unread\":%d,\"n\":%d,\"t\":%u,\"heap\":%u,\"err\":%d}",
+           name, FW_VERSION, rssi(), store::unreadCount(), store::count(), (unsigned)now(), (unsigned)ESP.getFreeHeap(), store::ok() ? 0 : (int)E_STORAGE);
   mqtt.publish(T("status"), js, true);
   lastStatus = millis();
   statusDirty = false;
 }
 
 static bool connectMqtt() {
-#if MQTT_TLS_CHECK
-  tls.setCACert(ROOT_CA);
-#else
-  tls.setInsecure();
-#endif
-  mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  if (!host[0] || !pfx[0]) return false;
+  if (port == 1883) mqtt.setClient(plain);
+  else {
+    mqtt.setClient(tls);
+    // HiveMQ Cloud (und andere Let's-Encrypt-Server): Zertifikat prüfen. Sonst nur verschlüsseln.
+    String h(host);
+    if (h.endsWith(".hivemq.cloud")) tls.setCACert(ROOT_CA);
+    else tls.setInsecure();
+  }
+  mqtt.setServer(host, port);
   mqtt.setCallback(onMqtt);
 #if SIMULATION
   mqtt.setKeepAlive(300);   // Wokwi läuft langsamer als Echtzeit
@@ -143,12 +183,17 @@ static bool connectMqtt() {
   snprintf(cid, sizeof(cid), "funki-%s-%04x", devId, (unsigned)(ESP.getEfuseMac() & 0xFFFF));
   snprintf(will, sizeof(will), "{\"on\":0,\"name\":\"%s\"}", name);
   String willTopic = T("status");
-  Serial.printf("[net] MQTT %s:%d als %s ...\n", MQTT_HOST, MQTT_PORT, cid);
-  bool ok = strlen(MQTT_USER)
-                ? mqtt.connect(cid, MQTT_USER, MQTT_PASS, willTopic.c_str(), 1, true, will, true)
-                : mqtt.connect(cid, nullptr, nullptr, willTopic.c_str(), 1, true, will, true);
-  if (!ok) { Serial.printf("[net] MQTT Fehler rc=%d\n", mqtt.state()); return false; }
-  String sub = String(TOPIC_PREFIX) + "/inbox/" + devId + "/+";
+  Serial.printf("[net] MQTT %s:%d als %s ...\n", host, port, cid);
+  bool ok = user[0] ? mqtt.connect(cid, user, pass, willTopic.c_str(), 1, true, will, true)
+                    : mqtt.connect(cid, nullptr, nullptr, willTopic.c_str(), 1, true, will, true);
+  lastRc = mqtt.state();
+  if (!ok) {
+    if (mqttFails < 255) mqttFails++;
+    Serial.printf("[net] MQTT Fehler rc=%d (Versuch %d)\n", lastRc, mqttFails);
+    return false;
+  }
+  mqttFails = 0;
+  String sub = String(pfx) + "/inbox/" + devId + "/+";
   mqtt.subscribe(sub.c_str(), 1);
   Serial.printf("[net] MQTT ok, abonniert %s, Heap frei %u KB\n", sub.c_str(), (unsigned)(ESP.getFreeHeap() / 1024));
   // alle noch nicht gemeldeten Zustände nachholen
@@ -166,23 +211,47 @@ static void saveParams() {
   Preferences pr;
   pr.begin("funki", false);
   pr.putString("name", pName->getValue());
+  String h = String(pHost->getValue());
+  h.trim();
+  h.replace("wss://", ""); h.replace("mqtts://", ""); h.replace("https://", "");
+  int cut = h.indexOf(':'); if (cut < 0) cut = h.indexOf('/');
+  if (cut >= 0) h = h.substring(0, cut);           // falls jemand die ganze Website-Adresse einfügt
+  pr.putString("host", h);
+  int p = atoi(pPort->getValue());
+  pr.putUShort("port", p > 0 && p < 65536 ? p : 8883);
+  pr.putString("user", pUser->getValue());
+  pr.putString("pass", pPass->getValue());
+  String k = String(pPfx->getValue());
+  k.trim();
+  pr.putString("pfx", k);
   pr.end();
-  loadName();
+  mqttFails = 0; lastRc = 0;
+  if (mqtt.connected()) mqtt.disconnect();
+  loadSettings();
   Serial.printf("[net] Name gespeichert: %s (%s)\n", name, devId);
 }
 #endif
 
 void begin(MsgHandler onMessage) {
   handler = onMessage;
-  loadName();
+  loadSettings();
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   configTzTime("CET-1CEST,M3.5.0,M10.5.0/3", "pool.ntp.org", "time.google.com");
 #if SIMULATION
   WiFi.begin("Wokwi-GUEST", "", 6);
 #else
-  pName = new WiFiManagerParameter("name", "Wem geh&ouml;rt dieser Funki? (z. B. Oma)", name, 19);
-  wm.addParameter(pName);
+  static char portTxt[6];
+  snprintf(portTxt, sizeof(portTxt), "%u", port);
+  static WiFiManagerParameter head("<hr><h3>Funki</h3>");
+  pName = new WiFiManagerParameter("name", "Name dieses Funki (z. B. K&uuml;che)", name, 19);
+  static WiFiManagerParameter head2("<h3>Server</h3><small>Dieselben Angaben wie auf der Website unter &#9881;.</small>");
+  pHost = new WiFiManagerParameter("host", "Server-Adresse (z. B. abc123.s1.eu.hivemq.cloud)", host, 63);
+  pPort = new WiFiManagerParameter("port", "Port (TLS)", portTxt, 5, "type='number'");
+  pUser = new WiFiManagerParameter("user", "Benutzername", user, 47);
+  pPass = new WiFiManagerParameter("pass", "Passwort", pass, 63, "type='password'");
+  pPfx = new WiFiManagerParameter("pfx", "Familien-Kennung", pfx, 31);
+  for (WiFiManagerParameter* p : {&head, pName, &head2, pHost, pPort, pUser, pPass, pPfx}) wm.addParameter(p);
   wm.setSaveParamsCallback(saveParams);
   wm.setTitle("Funki einrichten");
   static std::vector<const char*> menu = {"wifi", "exit"};
@@ -192,6 +261,10 @@ void begin(MsgHandler onMessage) {
   wm.setConnectTimeout(20);
   wm.setClass("invert");
   portal = !wm.autoConnect("Funki-Setup");
+  if (!portal && (!host[0] || !pfx[0])) {   // WLAN da, aber Server fehlt noch: Einrichtung offen lassen
+    wm.startConfigPortal("Funki-Setup");
+    portal = true;
+  }
 #endif
 }
 
@@ -213,10 +286,11 @@ void loop() {
   if (portal) {
     wm.process();
     if (!wm.getConfigPortalActive()) portal = false;  // gespeichert oder Zeit abgelaufen
-    if (wifiOk()) portal = false;
+    if (wifiOk() && host[0] && pfx[0]) portal = false;
   }
 #endif
   if (!wifiOk()) {
+    if (!wifiLostSince) wifiLostSince = ms | 1;
     if (!portal && (int32_t)(ms - nextWifiTry) > 0) {
       nextWifiTry = ms + 30000;
 #if SIMULATION
@@ -227,6 +301,7 @@ void loop() {
     }
     return;
   }
+  wifiLostSince = 0;
   if (!mqtt.connected()) {
     if ((int32_t)(ms - nextMqttTry) > 0) {
       if (connectMqtt()) mqttBackoff = 2000;
@@ -251,7 +326,9 @@ void loop() {
     static const char* ST[] = {"delivered", "seen", "read"};
     char js[96];
     snprintf(js, sizeof(js), "{\"st\":\"%s\",\"t\":%u,\"re\":\"%s\"}", ST[m->state], (unsigned)now(), m->react);
-    if (mqtt.publish(T("evt", m->id), js, true)) {
+    bool sent = mqtt.publish(T("evt", m->id), js, true);
+    if (m->react[0] && m->state == ST_READ) glow::sendResult(sent);   // Reaktion: grün oder rot
+    if (sent) {
       m->reported = m->state + 1;
       store::save();
     }

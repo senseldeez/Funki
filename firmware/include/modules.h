@@ -4,17 +4,26 @@
 #include "config.h"
 
 // ================= Glowbar =================
+// Feste Lichtsprache (Legende im README):
+//   Grundzustand   wach: ganz langsames, schwaches Atmen (warmweiß) · ungelesen: Atmen in den Absenderfarben
+//                  Einrichtung: blaues Atmen · Verbinden: Lauflicht · Schlaf ohne Post: aus
+//   Fehler         1..5 rote LEDs von links atmen langsam = Fehlercode E1..E5
+//   Ereignisse     Post kommt (Licht läuft von rechts herein), gelesen (zieht sich zur Mitte zusammen),
+//                  Senden (füllt sich von links, dann grün = ok / rot = nicht geklappt),
+//                  Gefühle synchron zu Funkis Gesicht, langer Tastendruck = Fortschrittsbalken
 namespace glow {
-enum Fx : uint8_t { OFF, PULSE, CHASE, HEART, SPARKLE, RAINBOW, SCAN, SETUP, ERROR_BLINK };
+enum Base : uint8_t { B_OFF, B_IDLE, B_UNREAD, B_CONNECT, B_SETUP, B_ERROR };
+enum Anim : uint8_t { A_NONE, A_ARRIVE, A_READ, A_LOVE, A_LAUGH, A_MISS, A_WINK, A_JOY, A_PARTY, A_NOD, A_WAKE, A_SLEEP,
+                      A_SEND, A_OK, A_FAIL, A_RESET };
 void begin();
-// Grundzustand: z. B. ungelesene Nachrichten (eine Farbe pro Absender, Leiste wird geteilt)
-void setBase(Fx fx, const uint32_t* colors, uint8_t n);
-void setBase(Fx fx, uint32_t color);
-// kurzer Effekt über dem Grundzustand (z. B. Regenbogen nach einer Reaktion)
-void flash(Fx fx, uint32_t color, uint16_t ms);
-void setDim(bool dim);   // nachts / im Schlaf etwas dunkler
+// Grundzustand; cols = Absenderfarben (Leiste wird geteilt), code = Fehlercode 1..5
+void setBase(Base b, const uint32_t* cols = nullptr, uint8_t n = 0, uint8_t code = 0);
+void play(Anim a, uint32_t color = 0);   // einmaliges Ereignis über dem Grundzustand
+void sendResult(bool ok);                // nach play(A_SEND): Server hat bestätigt / nicht
+void hold(float p, uint32_t color);      // Fortschrittsbalken für lange Drücke, p = 0 aus
+void setDim(bool dim);                   // im Schlaf dunkler
+bool busy();
 void update();
-Fx fromName(const char* name);
 }  // namespace glow
 
 // ================= Tasten =================
@@ -23,6 +32,7 @@ enum Event : uint8_t { NONE, A_SHORT, A_LONG, B_SHORT, B_LONG, AB_SHORT, AB_LONG
 void begin();
 Event poll();
 float chordProgress();   // 0..1 solange A+B gehalten werden (für die Reset-Anzeige)
+float holdProgress();    // 0..1 solange A oder B allein gehalten wird (bis "lang")
 bool anyDown();
 }  // namespace buttons
 
@@ -42,6 +52,7 @@ struct Meta {
 
 namespace store {
 bool begin();
+bool ok();                       // Dateisystem in Ordnung?
 int count();
 Meta* at(int i);                 // 0 = älteste
 int indexOf(const char* id);
@@ -63,13 +74,19 @@ void loop();
 bool wifiOk();
 bool mqttOk();
 bool portalActive();
-const char* deviceId();      // z. B. "oma" (Teil des MQTT-Topics)
-const char* deviceName();    // z. B. "Oma"
+// Fehlercodes für Glowbar und Statusseite (0 = alles gut)
+enum Err : uint8_t { E_NONE = 0, E_WIFI = 1, E_SERVER = 2, E_LOGIN = 3, E_CONFIG = 4, E_STORAGE = 5 };
+uint8_t error();
+const char* errorText(uint8_t e);
+const char* prefix();        // Familien-Kennung
+const char* serverHost();
+const char* deviceId();      // Funki-Adresse, z. B. "kueche" (Teil des MQTT-Topics)
+const char* deviceName();    // z. B. "Küche"
 const char* wifiName();
 int rssi();
 void queueEvent(const char* id);   // Zustand einer Nachricht melden (wird in loop() gesendet)
 void queueClear(const char* id);   // retained Nachricht auf dem Broker löschen
 void publishStatus();
-void resetWifi();                  // WLAN vergessen und neu starten
+void resetWifi();                  // WLAN und Einrichtung vergessen, neu starten
 uint32_t now();                    // Unix-Zeit (0 = noch keine Uhrzeit)
 }  // namespace net

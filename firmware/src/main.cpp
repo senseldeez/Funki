@@ -193,7 +193,9 @@ static void drawStatus() {
     tft.setTextColor(c565(0xc9d2ff));
     tft.drawString(k, 12, y);
     tft.setTextColor(ok ? c565(COL_CREAM) : c565(0xff7f73));
-    tft.drawString(v.c_str(), 100, y);
+    if (tft.textWidth(v.c_str()) > 134) tft.setFont(&fonts::Font2);   // lange Werte kleiner
+    tft.drawString(v.c_str(), 100, y + (tft.getFont() == &fonts::Font2 ? 2 : 0));
+    tft.setFont(&fonts::FreeSans9pt7b);
     y += 21;
   };
   uint8_t err = currentError();
@@ -201,12 +203,11 @@ static void drawStatus() {
   row("Fehler", err ? String(l) : String("keiner"), !err);
   row("Adresse", net::deviceId(), true);
   row("Kennung", net::prefix()[0] ? String(net::prefix()) : String("fehlt"), net::prefix()[0]);
-  row("WLAN", net::wifiOk() ? de(net::wifiName()) : String("getrennt"), net::wifiOk());
   if (net::wifiOk()) {
     int q = constrain(2 * (net::rssi() + 100), 0, 100);
-    snprintf(l, sizeof(l), "%d %%  (%d dBm)", q, net::rssi());
-    row("Empfang", l, q > 30);
-  }
+    snprintf(l, sizeof(l), "%s (%d %%)", de(net::wifiName()).c_str(), q);
+    row("WLAN", l, q > 30);
+  } else row("WLAN", "getrennt", false);
   row("Server", net::mqttOk() ? String("verbunden") : String("getrennt"), net::mqttOk());
   snprintf(l, sizeof(l), "%d, davon %d neu", store::count(), store::unreadCount());
   row("Post", l, true);

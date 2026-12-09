@@ -7,6 +7,21 @@
 #include <LovyanGFX.hpp>
 #include "config.h"
 
+// RST hängt fest an 3V3. LovyanGFX schickt ohne RST-Pin KEINEN Reset-Befehl (geprüft in v1.3.1:
+// rst_control() kehrt bei pin_rst < 0 sofort zurück, die ST7789-Liste enthält kein SWRESET).
+// Darum kommt vor die normale Init-Liste ein Software-Reset (0x01) mit 150 ms Pause
+// (ST7789-Datenblatt: 5 ms bis zum nächsten Befehl, 120 ms bis SLPOUT). So startet das Display
+// auch nach einem Neustart des XIAO ohne Strom-Aus (Update, WLAN-Reset, Absturz) sauber.
+// Gilt auch in der Simulation, damit Wokwi denselben Ablauf testet.
+template <class P>
+struct WithSwReset : public P {
+ protected:
+  const uint8_t* getInitCommands(uint8_t listno) const override {
+    static constexpr uint8_t reset[] = {P::CMD_SWRESET, P::CMD_INIT_DELAY, 150, 0xFF, 0xFF};
+    return listno == 0 ? reset : P::getInitCommands(listno - 1);
+  }
+};
+
 #if SIMULATION
 // Wokwi-ILI9341 erwartet wie die Adafruit-Bibliothek MX im MADCTL, sonst ist das Bild gespiegelt
 struct Panel_WokwiILI9341 : public lgfx::Panel_ILI9341 {
@@ -16,9 +31,9 @@ struct Panel_WokwiILI9341 : public lgfx::Panel_ILI9341 {
 
 class LGFX : public lgfx::LGFX_Device {
 #if SIMULATION
-  Panel_WokwiILI9341 _panel;
+  WithSwReset<Panel_WokwiILI9341> _panel;
 #else
-  lgfx::Panel_ST7789 _panel;
+  WithSwReset<lgfx::Panel_ST7789> _panel;
   lgfx::Light_PWM _light;
 #endif
   lgfx::Bus_SPI _bus;
@@ -29,7 +44,9 @@ class LGFX : public lgfx::LGFX_Device {
       auto cfg = _bus.config();
       cfg.spi_host = SPI2_HOST;
       cfg.spi_mode = 0;
-      cfg.freq_write = 40000000;
+      // 27 MHz statt 40 MHz: Das Display hängt an ca. 14 cm losem Kabel. Mehr Reserve gegen
+      // Überschwinger an CLK/DIN; ein ganzes Bild dauert trotzdem nur ca. 35 ms.
+      cfg.freq_write = SIMULATION ? 40000000 : 27000000;
       cfg.freq_read = 16000000;
       cfg.pin_sclk = PIN_TFT_SCK;
       cfg.pin_mosi = PIN_TFT_MOSI;

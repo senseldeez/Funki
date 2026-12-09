@@ -6,6 +6,7 @@
 //   B kurz  gelesen                                      B lang  Reaktion senden (A wählt, B schickt)
 //   A+B kurz  Status                                     A+B 2 s WLAN vergessen und neu einrichten
 #include <ArduinoJson.h>
+#include <driver/gpio.h>
 #include "config.h"
 #include "display.h"
 #include "face.h"
@@ -448,6 +449,12 @@ void setup() {
   delay(50);
   Serial.printf("\n[funki] Version %s startet, Heap %u KB\n", FW_VERSION, (unsigned)(ESP.getFreeHeap() / 1024));
   tft.init();
+#if !SIMULATION
+  // Weichere Flanken auf den Display-Leitungen (ca. 10 statt 20 mA Treiberstärke):
+  // weniger Klingeln am 14-cm-Kabel, siehe Elektrik-Prüfung (ngspice) 09.12.
+  for (gpio_num_t p : {(gpio_num_t)PIN_TFT_SCK, (gpio_num_t)PIN_TFT_MOSI, (gpio_num_t)PIN_TFT_DC, (gpio_num_t)PIN_TFT_CS})
+    gpio_set_drive_capability(p, GPIO_DRIVE_CAP_1);
+#endif
   tft.setRotation(DISPLAY_ROTATION);
   tft.fillScreen(TFT_BLACK);
   backlight(BL_ON);

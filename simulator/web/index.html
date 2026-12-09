@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Funki Vorschau</title>
+<meta name="claude:search" content="Interaktive Vorschau eines selbst gebauten Nachrichtengeräts: links ein Handy mit der Sende-Website, rechts das Gerät mit Display, Lichtleiste und zwei Tasten, das die echte Firmware im Browser ausführt. Man kann Nachrichten schicken, Tasten drücken, WLAN und Server ausfallen lassen und die Einrichtung durchspielen. Dazu ein 3D-Modell des Gehäuses mit Bauteilen und Verkabelung.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;800&family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><b>funki</b> <span class="sub">Vorschau</span></div>
+  <nav class="tabs" role="tablist">
+    <a href="#simulation" role="tab" data-v="simulation">Simulation</a>
+    <a href="#modell" role="tab" data-v="modell">3D-Modell</a>
+    <a href="#echt" role="tab" data-v="echt">Was ist echt?</a>
+  </nav>
+</header>
+
+<main>
+<!-- ================= Simulation ================= -->
+<section class="view" id="v-simulation">
+  <div class="stage">
+    <div class="col phonecol">
+      <div class="phone" id="phone">
+        <div class="pbar"><span id="pclock">15:49</span><span class="pnet" id="pnet">5G</span></div>
+        <div class="pwifi" id="pwifi" hidden>
+          <span>WLAN <b>Funki-Setup</b> gefunden</span>
+          <button type="button" id="joinAp">Verbinden</button>
+        </div>
+        <iframe id="site" title="Funki-Website" src="about:blank"></iframe>
+        <div class="portal" id="portal" hidden></div>
+      </div>
+      <p class="cap">Handy mit der echten Funki-Website aus dem Repo</p>
+    </div>
+
+    <div class="col funkicol">
+      <div class="funki" id="funki">
+        <div class="keys">
+          <button type="button" class="key" id="kA" aria-label="Taste A">A</button>
+          <button type="button" class="key" id="kB" aria-label="Taste B">B</button>
+        </div>
+        <div class="hood">
+          <div class="plate">
+            <div class="brandtxt"><span>funki</span><span>bot</span><i>fk-1</i></div>
+            <div class="win"><b class="c tl"></b><b class="c tr"></b><b class="c bl"></b><b class="c br"></b>
+              <div class="glass"><canvas id="lcd" width="240" height="240" aria-label="Display von Funki"></canvas></div></div>
+            <div class="grille" aria-hidden="true"></div>
+            <i class="scr s1"></i><i class="scr s2"></i><i class="scr s3"></i><i class="scr s4"></i>
+          </div>
+        </div>
+        <div class="front"><div class="diff" id="glow"></div></div>
+        <div class="foot"></div>
+      </div>
+      <div class="chord">
+        <button type="button" class="chip" id="abShort">A+B kurz</button>
+        <button type="button" class="chip" id="abLong">A+B 2 s halten</button>
+        <button type="button" class="chip" id="aLong">A lang</button>
+        <button type="button" class="chip" id="bLong">B lang</button>
+      </div>
+      <p class="cap">Tasten anklicken oder <kbd>A</kbd> / <kbd>B</kbd> auf der Tastatur. Gedrückt halten = lang.</p>
+      <p class="meaning" id="meaning"></p>
+    </div>
+
+    <div class="col side">
+      <div class="card">
+        <h3>Ausgangslage</h3>
+        <div class="btns">
+          <button type="button" class="b1" id="scReady">Fertig eingerichtet</button>
+          <button type="button" class="b2" id="scNew">Neu ausgepackt</button>
+        </div>
+        <p class="note" id="scNote"></p>
+      </div>
+      <div class="card">
+        <h3>Umgebung</h3>
+        <label class="sw"><input type="checkbox" id="wPower" checked><span>Funki eingesteckt</span></label>
+        <label class="sw"><input type="checkbox" id="wRouter" checked><span>Heim-WLAN (Router)</span></label>
+        <label class="sw"><input type="checkbox" id="wNet" checked><span>Internet am Router</span></label>
+        <label class="sw"><input type="checkbox" id="wServer" checked><span>Server (EMQX) erreichbar</span></label>
+        <label class="sw"><input type="checkbox" id="wPass"><span>Server-Passwort wurde geändert</span></label>
+        <label class="sw"><input type="checkbox" id="wFlash"><span>Speicher defekt (ab Neustart)</span></label>
+        <label class="sw"><input type="checkbox" id="wPhone" checked><span>Handy hat Netz</span></label>
+        <p class="note">Fehlercodes: E1 WLAN, E2 Server, E3 Zugang, E4 Server fehlt, E5 Speicher. Funki zeigt sie als rote Lichter von links und unter A+B.</p>
+      </div>
+      <details class="card" open>
+        <summary>Serieller Monitor <span class="note">(Ausgabe der Firmware)</span></summary>
+        <pre class="log" id="serial"></pre>
+      </details>
+      <details class="card">
+        <summary>Server-Verkehr <span class="note">(MQTT)</span></summary>
+        <pre class="log" id="mqtt"></pre>
+      </details>
+      <details class="card">
+        <summary>Zugangsdaten der Simulation</summary>
+        <dl class="kv" id="creds"></dl>
+      </details>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 3D ================= -->
+<section class="view" id="v-modell" hidden>
+  <div class="wait card"><h3>3D-Modell</h3><p>Kommt gleich, sobald die neue Frontplatte im FreeCAD-Modell fertig ist.</p></div>
+</section>
+
+<!-- ================= Was ist echt ================= -->
+<section class="view prose" id="v-echt" hidden>
+  <h2>Was hier echt läuft und was nachgebaut ist</h2>
+  <div class="two">
+    <div class="card ok">
+      <h3>Echt</h3>
+      <ul>
+        <li><b>Die Firmware</b>: alle Dateien aus <code>firmware/src</code> (main, face, glow, buttons, store, net) unverändert, mit Emscripten zu WebAssembly übersetzt. Dieselbe Logik für Tasten, Zeiten, Schlaf, Archiv, Reaktionen, Fehlercodes und Glowbar.</li>
+        <li><b>LovyanGFX 1.3.1</b> zeichnet das Display: Schriften, Formen, Funkis Gesicht als 16-Farben-Sprite und der JPEG-Dekoder für Fotos.</li>
+        <li><b>PubSubClient 2.8</b> und <b>ArduinoJson 7</b> wie auf dem Gerät.</li>
+        <li><b>Die Website</b> aus <code>docs/</code> unverändert, inklusive mqtt.js.</li>
+        <li><b>MQTT</b>: beide Seiten sprechen das echte Binärprotokoll (Anmeldung, retained, Last Will, QoS 1).</li>
+        <li><b>3D-Modell</b>: alle Teile aus <code>Funki_Pult.FCStd</code> (FreeCAD, Stand v3 mit neuer Frontplatte und QR-Schild) mit Originalmaßen und -lage, Schrauben und Einschmelzmuttern als Normteile.</li>
+      </ul>
+    </div>
+    <div class="card fake">
+      <h3>Nachgebaut</h3>
+      <ul>
+        <li><b>Hardware-Schicht</b> (<code>simulator/hal</code>): Pins, Zeit, NVS, LittleFS im Speicher, WLAN, TCP. Statt SPI zum ST7789 schreibt LovyanGFX in einen Bildspeicher (<code>simulator/override/display.h</code>). Der Display-Reset aus PR #4 betrifft nur das echte Panel und ist hier nicht drin.</li>
+        <li><b>Server</b>: ein kleiner MQTT-Broker im Browser statt EMQX Cloud, ohne TLS. Die Website-Zeile mit dem WebSocket wird auf ihn umgelenkt.</li>
+        <li><b>Einrichtungsseite</b>: Felder und Texte kommen aus der Firmware, das Aussehen ist dem WiFiManager nachempfunden.</li>
+        <li><b>Glowbar</b>: Farben genau wie berechnet, aber heller dargestellt. Die echten LEDs laufen mit höchstens 40 von 255.</li>
+        <li><b>Zeit</b> läuft in Echtzeit. WLAN-Verbindung dauert hier 1 bis 2 Sekunden.</li>
+        <li><b>Kabel und Platinen im 3D-Modell</b>: nicht in FreeCAD, hier nach der Bauanleitung (Etappe 3) gezeichnet: Löcher, Brücken, Lötpunkte und Kabel-Enden genau an den Lochpositionen, der Verlauf dazwischen frei gewählt. Taster-Platine 21 × 4 wie in der Anleitung (FreeCAD hat noch 20 × 4).</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note" id="buildinfo"></p>
+</section>
+</main>
+
+<script type="importmap">{"imports":{"three":"./model/vendor/three.module.min.js","three/addons/controls/OrbitControls.js":"./model/vendor/OrbitControls.js"}}</script>
+<script src="sim/firmware.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

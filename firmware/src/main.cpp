@@ -194,10 +194,19 @@ static void drawStatus() {
     tft.setTextColor(c565(0xc9d2ff));
     tft.drawString(k, 12, y);
     tft.setTextColor(ok ? c565(COL_CREAM) : c565(0xff7f73));
-    if (tft.textWidth(v.c_str()) > 134) tft.setFont(&fonts::Font2);   // lange Werte kleiner
-    tft.drawString(v.c_str(), 100, y + (tft.getFont() == &fonts::Font2 ? 2 : 0));
-    tft.setFont(&fonts::FreeSans9pt7b);
-    y += 21;
+    if (tft.textWidth(v.c_str()) <= 128) tft.drawString(v.c_str(), 100, y);
+    else {
+      tft.setFont(&fonts::Font2);                                     // lange Werte kleiner
+      if (tft.textWidth(v.c_str()) <= 136) tft.drawString(v.c_str(), 100, y + 2);
+      else {                                                          // passt nicht: eigene Zeile darunter
+        y += 18;
+        tft.setFont(&fonts::FreeSans9pt7b);
+        if (tft.textWidth(v.c_str()) > 204) tft.setFont(&fonts::Font2);
+        tft.drawString(v.c_str(), 24, y);
+      }
+      tft.setFont(&fonts::FreeSans9pt7b);
+    }
+    y += 20;
   };
   uint8_t err = currentError();
   if (err) snprintf(l, sizeof(l), "E%d %s", err, net::errorText(err));

@@ -165,9 +165,9 @@ static bool connectMqtt() {
   if (port == 1883) mqtt.setClient(plain);
   else {
     mqtt.setClient(tls);
-    // HiveMQ Cloud (und andere Let's-Encrypt-Server): Zertifikat prüfen. Sonst nur verschlüsseln.
+    // EMQX Cloud (und HiveMQ Cloud): Zertifikat prüfen. Andere Server: nur verschlüsseln.
     String h(host);
-    if (h.endsWith(".hivemq.cloud")) tls.setCACert(ROOT_CA);
+    if (h.endsWith(".emqxsl.com") || h.endsWith(".hivemq.cloud")) tls.setCACert(ROOT_CA);
     else tls.setInsecure();
   }
   mqtt.setServer(host, port);
@@ -246,7 +246,7 @@ void begin(MsgHandler onMessage) {
   static WiFiManagerParameter head("<hr><h3>Funki</h3>");
   pName = new WiFiManagerParameter("name", "Name dieses Funki (z. B. K&uuml;che)", name, 19);
   static WiFiManagerParameter head2("<h3>Server</h3><small>Dieselben Angaben wie auf der Website unter &#9881;.</small>");
-  pHost = new WiFiManagerParameter("host", "Server-Adresse (z. B. abc123.s1.eu.hivemq.cloud)", host, 63);
+  pHost = new WiFiManagerParameter("host", "Server-Adresse (z. B. abc123.ala.eu-central-1.emqxsl.com)", host, 63);
   pPort = new WiFiManagerParameter("port", "Port (TLS)", portTxt, 5, "type='number'");
   pUser = new WiFiManagerParameter("user", "Benutzername", user, 47);
   pPass = new WiFiManagerParameter("pass", "Passwort", pass, 63, "type='password'");

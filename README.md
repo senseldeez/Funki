@@ -38,7 +38,7 @@ Das Repo ist öffentlich und enthält deshalb nichts Persönliches. Alles wird b
   verschlüsselt mit einem Passwort (AES-GCM, Schlüssel per PBKDF2). Link und Passwort getrennt schicken. Wer den Link
   öffnet, gibt das Passwort ein und trägt nur noch seinen eigenen Namen ein.
 - **Funki:** Server-Adresse, Port, Benutzer, Passwort und Familien-Kennung werden auf der WLAN-Einrichtungsseite
-  eingegeben und im Flash des Geräts gespeichert. Bei Adressen auf `*.hivemq.cloud` prüft Funki das Zertifikat.
+  eingegeben und im Flash des Geräts gespeichert. Bei Adressen auf `*.emqxsl.com` (EMQX Cloud) und `*.hivemq.cloud` prüft Funki das Zertifikat.
 
 Zum Ausprobieren gibt es den öffentlichen Testserver `broker.hivemq.com` (ohne Passwort, jeder kann mitlesen).
 
@@ -94,7 +94,7 @@ Voraussetzung: [PlatformIO](https://platformio.org/) (z. B. als VS-Code-Erweiter
 1. XIAO per USB-C anschließen, dann im Ordner `firmware`: `pio run -e xiao -t upload`
 2. Beim ersten Start zeigt Funki „WLAN einrichten“ (Glowbar atmet blau). Am Handy das WLAN **Funki-Setup** wählen,
    „Configure WiFi“, Heim-WLAN und Passwort, dann Name des Funki, Server-Adresse (ohne `wss://`, z. B.
-   `abc123.s1.eu.hivemq.cloud`), Port `8883`, Benutzer, Passwort und Familien-Kennung eintragen. Speichern.
+   `abc123.ala.eu-central-1.emqxsl.com`), Port `8883`, Benutzer, Passwort und Familien-Kennung eintragen. Speichern.
 3. Auf der Website unter ⚙ den Funki mit seiner Adresse als Empfänger eintragen.
 
 Im Flash stehen danach WLAN und Server-Zugang; A+B 2 s löscht beides wieder.
@@ -125,9 +125,14 @@ Die Website liegt komplett in `docs/` und braucht keinen Server.
 Branch **main**, Ordner **/docs** → *Save*. Nach ca. einer Minute ist sie unter
 `https://senseldeez.github.io/Funki/` erreichbar (Groß-/Kleinschreibung wie der Repo-Name).
 
-**HiveMQ Cloud:** Einen kostenlosen Serverless-Cluster anlegen, unter *Access Management* zwei Zugänge
-(einen für die Funkis, einen für die Website) erstellen. Die Website braucht die WebSocket-Adresse
-`wss://<cluster>.s1.eu.hivemq.cloud:8884/mqtt`, die Funkis die Adresse `<cluster>.s1.eu.hivemq.cloud` mit Port 8883.
+**EMQX Cloud Serverless** (kostenloses Kontingent, reicht für die Familie locker): Deployment anlegen, unter
+*Access Control → Authentication* zwei Zugänge (einen für die Funkis, einen für die Website) erstellen.
+Die Website braucht die WebSocket-Adresse `wss://<adresse>.emqxsl.com:8084/mqtt`, die Funkis die Adresse
+`<adresse>.emqxsl.com` mit Port 8883. Serverless kennt nur verschlüsselte Verbindungen (8883 und 8084).
+
+**Update ohne neu einzurichten:** `firmware-merged.bin` (ab 0x0) löscht beim Flashen auch WLAN und Server-Zugang.
+Für ein Update eines eingerichteten Funki nur `firmware.bin` an Adresse 0x10000 flashen
+(`pio run -e xiao -t upload` macht das automatisch).
 
 Lokal testen: im Ordner `docs` z. B. `python3 -m http.server` und `http://localhost:8000` öffnen.
 

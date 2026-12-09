@@ -1,0 +1,10 @@
+.libs/
+.build/
+# erzeugt (build.sh, sync_site.sh, model/export_model.py) – nicht ins öffentliche Repo
+web/sim/firmware.js
+web/sim/firmware.wasm
+web/sim/build.json
+web/site/
+web/model/model.bin.gz
+web/model/model.json
+web/test.html

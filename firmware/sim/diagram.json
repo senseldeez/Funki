@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "author": "Funki",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-xiao-esp32-c3",
+      "id": "xiao",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-neopixel-matrix",
+      "id": "glow",
+      "top": 190,
+      "left": -180,
+      "attrs": {
+        "rows": "1",
+        "cols": "8"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnA",
+      "top": 0,
+      "left": -170,
+      "attrs": {
+        "color": "blue",
+        "label": "A",
+        "key": "a"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "btnB",
+      "top": 80,
+      "left": -170,
+      "attrs": {
+        "color": "red",
+        "label": "B",
+        "key": "b"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r1",
+      "top": 130,
+      "left": 40,
+      "attrs": {
+        "value": "330"
+      }
+    },
+    {
+      "type": "wokwi-ili9341",
+      "id": "tft",
+      "top": -200,
+      "left": 110,
+      "attrs": {}
+    }
+  ],
+  "connections": [
+    [
+      "btnA:1.r",
+      "xiao:D1",
+      "blue",
+      []
+    ],
+    [
+      "btnA:2.r",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "btnB:1.r",
+      "xiao:D2",
+      "red",
+      []
+    ],
+    [
+      "btnB:2.r",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "r1:2",
+      "glow:DIN",
+      "green",
+      []
+    ],
+    [
+      "glow:VCC",
+      "xiao:5V",
+      "red",
+      []
+    ],
+    [
+      "glow:GND",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "tft:VCC",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "tft:GND",
+      "xiao:GND",
+      "black",
+      []
+    ],
+    [
+      "tft:SCK",
+      "xiao:D4",
+      "yellow",
+      []
+    ],
+    [
+      "tft:MOSI",
+      "xiao:D5",
+      "blue",
+      []
+    ],
+    [
+      "tft:D/C",
+      "xiao:D3",
+      "orange",
+      []
+    ],
+    [
+      "xiao:D7",
+      "r1:1",
+      "green",
+      []
+    ],
+    [
+      "tft:RST",
+      "xiao:3V3",
+      "red",
+      []
+    ],
+    [
+      "tft:CS",
+      "xiao:D8",
+      "gray",
+      []
+    ]
+  ],
+  "dependencies": {}
+}

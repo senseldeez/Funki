@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Funki</title>
+<meta name="description" content="Nachrichten, Bilder und Grüße an Funkis schicken.">
+<meta name="theme-color" content="#0e1424">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Caveat:wght@700&family=Nunito:wght@400;700;800&family=Silkscreen&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/mqtt.min.js"></script>
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <canvas id="logo" width="96" height="96" aria-hidden="true"></canvas>
+  <b class="brand">Funki</b>
+  <span class="conn" id="conn" data-s="off" title="Verbindung">offline</span>
+  <button class="me" type="button" id="meWrap" hidden title="Einstellungen"><span class="dot" id="meDot"></span><span id="meName"></span> ⚙</button>
+</header>
+
+<main>
+  <!-- Einrichtung: alles bleibt nur in diesem Browser -->
+  <section class="view" id="vSetup" hidden>
+    <h1>Einrichten</h1>
+    <p class="note">Alles, was du hier einträgst, bleibt nur in diesem Browser gespeichert. Auf der Website selbst stehen keine Namen und keine Zugangsdaten.</p>
+    <form id="setupForm" class="card" autocomplete="off">
+      <h3>1 · Server</h3>
+      <label class="f">Server-Adresse (WebSocket)<input type="url" id="sUrl" placeholder="wss://….hivemq.cloud:8884/mqtt" spellcheck="false"></label>
+      <div class="row2">
+        <label class="f">Benutzername<input type="text" id="sUser" autocomplete="username" spellcheck="false"></label>
+        <label class="f">Passwort<input type="password" id="sPass" autocomplete="current-password"></label>
+      </div>
+      <p class="note"><button class="linkbtn" type="button" id="useTest">Öffentlichen Testserver nehmen</button> (ohne Passwort, nur zum Ausprobieren).</p>
+      <label class="f">Familien-Kennung<span class="inl"><input type="text" id="sPrefix" spellcheck="false"><button class="ib" type="button" id="reroll">neu</button></span></label>
+      <p class="note">Alle Funkis und Seiten einer Familie brauchen dieselbe Kennung. Am Funki trägst du sie beim WLAN-Einrichten ein.</p>
+
+      <h3>2 · Ich</h3>
+      <label class="f">Mein Name (so sehen ihn die anderen)<input type="text" id="sName" maxlength="18"></label>
+      <div class="lbl">Meine Farbe</div><div class="sws" id="sColor"></div>
+      <label class="f">Adresse meines eigenen Funki (optional)<input type="text" id="sFunki" spellcheck="false" placeholder="z. B. kueche"></label>
+
+      <h3>3 · Empfänger</h3>
+      <p class="note">Die Adresse eines Funki steht auf seinem Bildschirm unter A+B (Status).</p>
+      <ul class="devs" id="contacts"></ul>
+      <div class="row2">
+        <label class="f">Name<input type="text" id="cName" maxlength="18" placeholder="z. B. Wohnzimmer"></label>
+        <label class="f">Funki-Adresse<input type="text" id="cId" spellcheck="false" placeholder="z. B. wohnzimmer"></label>
+      </div>
+      <button class="ib" type="button" id="addContact">+ Funki hinzufügen</button>
+
+      <button class="send" type="submit">Speichern und verbinden</button>
+      <p class="err" id="setupErr" role="alert"></p>
+      <p class="note"><button class="linkbtn" type="button" id="cancelSetup" hidden>Abbrechen</button></p>
+    </form>
+
+    <details class="card help">
+      <summary>Einrichtung mit anderen teilen</summary>
+      <p class="note">Erzeugt einen Link mit Server, Kennung und Empfängern, verschlüsselt mit einem Passwort. Den Link und das Passwort schickst du getrennt. Dein Name wird nicht geteilt.</p>
+      <label class="f">Passwort für den Link<input type="password" id="sharePw" minlength="8" autocomplete="new-password"></label>
+      <button class="ib" type="button" id="shareBtn">Link erzeugen</button>
+      <textarea id="shareOut" rows="3" readonly hidden aria-label="Link"></textarea>
+    </details>
+    <details class="card help">
+      <summary>Alles auf diesem Gerät vergessen</summary>
+      <p class="note">Löscht Server, Zugangsdaten, Namen und Empfänger aus diesem Browser.</p>
+      <button class="ib" type="button" id="forget">Jetzt vergessen</button>
+    </details>
+  </section>
+
+  <!-- Geteilte Einrichtung übernehmen -->
+  <section class="view" id="vImport" hidden>
+    <canvas id="hello" width="240" height="240" class="hello" aria-hidden="true"></canvas>
+    <h1>Hallo! Ich bin Funki.</h1>
+    <form id="importForm" class="card">
+      <p class="note">Jemand hat dir eine Einrichtung geschickt. Gib das Passwort ein, das du dazu bekommen hast.</p>
+      <label class="f">Passwort<input type="password" id="importPw" required></label>
+      <button class="send" type="submit">Übernehmen</button>
+      <p class="err" id="importErr" role="alert"></p>
+      <p class="note"><button class="linkbtn" type="button" id="importSkip">Selbst einrichten</button></p>
+    </form>
+  </section>
+
+  <!-- Senden -->
+  <section class="view" id="vSend" hidden>
+    <div class="lbl">An</div>
+    <div class="chips" id="to"></div>
+    <p class="note" id="toEmpty" hidden>Noch keine Empfänger. Trag sie unter ⚙ oben rechts ein.</p>
+
+    <div class="device">
+      <div class="bezel"><canvas id="pv" width="240" height="240" aria-label="Vorschau, so erscheint es auf Funki"></canvas></div>
+      <div class="glow" id="glowPv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="devrow"><span class="note" id="size">240 × 240</span><button class="ib" type="button" id="playMood">Gefühl ansehen</button></div>
+    </div>
+
+    <div class="seg" id="kind" role="group" aria-label="Art der Nachricht">
+      <button type="button" data-k="text" aria-pressed="true">Schreiben</button>
+      <button type="button" data-k="draw" aria-pressed="false">Malen</button>
+      <button type="button" data-k="photo" aria-pressed="false">Foto</button>
+    </div>
+
+    <div id="pText">
+      <textarea id="tx" maxlength="160" rows="3" placeholder="Was möchtest du sagen?" aria-label="Nachricht"></textarea>
+      <p class="note">Tipp: <b>*Wörter in Sternchen*</b> werden farbig hervorgehoben. Emojis gehen auch.</p>
+      <div class="lbl">Schrift</div><div class="chips" id="fonts"></div>
+      <div class="lbl">Hintergrund</div><div class="sws" id="bgs"></div>
+      <div class="lbl">Ausrichtung</div>
+      <div class="seg small" id="align"><button type="button" data-a="center" aria-pressed="true">Mitte</button><button type="button" data-a="left" aria-pressed="false">Links</button></div>
+    </div>
+
+    <div id="pDraw" hidden>
+      <p class="note">Male direkt in die Vorschau oben.</p>
+      <div class="tools">
+        <div class="seg small" id="tool"><button type="button" data-t="pen" aria-pressed="true">Stift</button><button type="button" data-t="erase" aria-pressed="false">Radierer</button><button type="button" data-t="text" aria-pressed="false">Text</button><button type="button" data-t="sticker" aria-pressed="false">Sticker</button></div>
+        <button class="ib" type="button" id="undo">Zurück</button><button class="ib" type="button" id="clr">Leeren</button>
+      </div>
+      <input type="text" id="dtxt" maxlength="40" placeholder="Text eingeben, dann in die Vorschau tippen" hidden>
+      <div class="chips" id="stickers" hidden></div>
+      <div class="lbl">Farbe</div><div class="sws" id="pens"></div>
+      <div class="lbl">Dicke</div><div class="sws" id="sizes"></div>
+      <div class="lbl">Untergrund</div><div class="chips" id="dbgs"></div>
+    </div>
+
+    <div id="pPhoto" hidden>
+      <label class="filebtn">Foto auswählen<input type="file" id="ph" accept="image/*"></label>
+      <div id="phCtl" hidden>
+        <p class="note">Zum Verschieben in der Vorschau ziehen.</p>
+        <label class="f">Zoom<input type="range" id="zoom" min="1" max="3" step="0.01" value="1"></label>
+        <label class="f">Bildunterschrift (optional)<input type="text" id="cap" maxlength="40"></label>
+        <button class="ib" type="button" id="toDraw">Darauf malen</button>
+      </div>
+    </div>
+
+    <div class="lbl">Funki-Gefühl beim Öffnen</div><div class="chips" id="moods"></div>
+    <p class="note">Die Glowbar spielt das Gefühl mit und atmet danach in deiner Farbe, bis die Nachricht gelesen ist.</p>
+
+    <button class="send" type="button" id="send">Senden</button>
+  </section>
+
+  <!-- Verlauf -->
+  <section class="view" id="vHist" hidden>
+    <h2>Verlauf</h2>
+    <div class="seg small" id="histFilter"><button type="button" data-h="all" aria-pressed="true">Alle</button><button type="button" data-h="mine" aria-pressed="false">Von mir</button><button type="button" data-h="me" aria-pressed="false">An mich</button></div>
+    <ul class="hist" id="hist"></ul>
+    <p class="note" id="histEmpty">Noch nichts verschickt.</p>
+  </section>
+
+  <!-- Geräte -->
+  <section class="view" id="vDevs" hidden>
+    <h2>Funkis</h2>
+    <ul class="devs" id="devs"></ul>
+    <details class="card help">
+      <summary>Einen Funki einrichten</summary>
+      <ol>
+        <li>Funki einstecken. Beim ersten Start (oder nach A+B zwei Sekunden halten) zeigt er „WLAN einrichten“ und die Glowbar atmet blau.</li>
+        <li>Am Handy das WLAN <b>Funki-Setup</b> wählen. Die Einrichtungsseite öffnet sich von selbst (sonst <b>192.168.4.1</b> aufrufen).</li>
+        <li>„Configure WiFi“ antippen, Heim-WLAN wählen, Passwort eingeben und den Namen des Funki, die Server-Daten und die Familien-Kennung eintragen (dieselben wie unter ⚙).</li>
+        <li>Speichern. Funki wacht auf. A+B kurz zeigt seine Adresse, die trägst du unter ⚙ als Empfänger ein.</li>
+      </ol>
+    </details>
+    <details class="card help">
+      <summary>Was die Glowbar sagt</summary>
+      <ul class="legend" id="legend"></ul>
+      <h3>Fehlercodes: rote Lichter von links zählen</h3>
+      <ul class="legend" id="errLegend"></ul>
+    </details>
+    <details class="card help">
+      <summary>Tasten am Funki</summary>
+      <table class="keys">
+        <tr><td>A kurz</td><td>Aufwecken, neue Nachricht öffnen, weiter</td></tr>
+        <tr><td>A lang</td><td>Archiv: A älter, B neuer, A lang zurück</td></tr>
+        <tr><td>B kurz</td><td>Gelesen</td></tr>
+        <tr><td>B lang</td><td>Reaktion schicken (A wählt, B schickt)</td></tr>
+        <tr><td>A+B kurz</td><td>Status (WLAN, Server, Speicher)</td></tr>
+        <tr><td>A+B 2 s</td><td>WLAN vergessen und neu einrichten</td></tr>
+      </table>
+    </details>
+  </section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<nav class="nav" id="nav" hidden>
+  <button type="button" data-v="vSend" aria-pressed="true">Senden</button>
+  <button type="button" data-v="vHist" aria-pressed="false">Verlauf<span class="badge" id="hb" hidden></span></button>
+  <button type="button" data-v="vDevs" aria-pressed="false">Funkis</button>
+</nav>
+</body>
+</html>

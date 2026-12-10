@@ -2,7 +2,7 @@
 // Das 3MF entspricht QR_Schild_mehrfarbig.3mf aus dem FreeCAD-Makro (funki_pult.FCMacro, qr_formen):
 // Schild 28 × 28 × 1 mm Grau, oben eine 0,6 mm dünne orange Einlage = heller Hintergrund + Ruhezone,
 // die dunklen Module bleiben Grau. Sichtseite oben, ein Objekt aus zwei Teilen (Bambu Studio: Teil je Filament).
-import qrcode from './vendor/qrcode.mjs';
+import qrcode from './vendor/qrcode.js';
 
 export const PLATE = { B: 28, T: 1, IT: 0.6, frame: 0.8, quiet: 2 };   // mm, Ruhezone in Modulen
 

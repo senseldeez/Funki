@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 out="${1:?Zielordner angeben}"
 mkdir -p "$out" && cp -r web/. "$out/"
-rm -rf "$out/test.html" "$out/model/vendor" "$out/site/vendor" "$out/site/.nojekyll"
+rm -rf "$out/test.html" "$out/model/vendor" "$out/site/vendor/mqtt.min.js" "$out/site/vendor/"*.md "$out/site/.nojekyll" "$out/site/manifest.webmanifest" "$out/site/sw.js"
 python3 - "$out" <<'PY'
 import sys
 o = sys.argv[1]

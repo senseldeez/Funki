@@ -27,18 +27,25 @@ tools/      Wokwi-Simulation per Skript
 - `P` ist die **Familien-Kennung**, `<funki>` die **Funki-Adresse**: der Name, der beim Einrichten des Geräts
   eingegeben wird, klein geschrieben (`Küche` → `kueche`). Funki zeigt beides unter A+B (Status).
 
-## Keine Namen, keine Zugangsdaten im Repo
+## Einrichtung: einmal zentral, dann nur noch QR-Code
 
-Das Repo ist öffentlich und enthält deshalb nichts Persönliches. Alles wird beim Einrichten eingegeben:
+Das Repo ist öffentlich und enthält deshalb nichts Persönliches.
 
-- **Website:** Beim ersten Öffnen fragt sie nach Server (WebSocket-Adresse, Benutzer, Passwort), Familien-Kennung,
-  eigenem Namen und Farbe und den Funkis, an die man schicken will (Name + Funki-Adresse). Das bleibt nur im
-  `localStorage` dieses Browsers und lässt sich unter ⚙ ändern oder ganz vergessen.
-- **Weitergeben:** Unter ⚙ → „Einrichtung mit anderen teilen“ entsteht ein Link mit Server, Kennung und Empfängern,
-  verschlüsselt mit einem Passwort (AES-GCM, Schlüssel per PBKDF2). Link und Passwort getrennt schicken. Wer den Link
-  öffnet, gibt das Passwort ein und trägt nur noch seinen eigenen Namen ein.
-- **Funki:** Server-Adresse, Port, Benutzer, Passwort und Familien-Kennung werden auf der WLAN-Einrichtungsseite
-  eingegeben und im Flash des Geräts gespeichert. Bei Adressen auf `*.emqxsl.com` (EMQX Cloud) und `*.hivemq.cloud` prüft Funki das Zertifikat.
+- **Familie einrichten (eine Person, einmal):** Website → „Ich richte die Familie ein“ (später ⚙ → Familie einrichten).
+  Drei Schritte: Server (Adresse, Benutzer, Passwort), Funkis (Name + Farbe, z. B. „Oma & Opa“), QR-Codes.
+  Die Liste der Funkis liegt retained als `P/cfg` auf dem Server, die Zugangsdaten nur im Browser dieser Person.
+- **Funki-Link** (`docs/link.js`): `https://senseldeez.github.io/Funki/#f=<server>~<benutzer>~<passwort>~<kennung>~<adresse>[~<name>]`.
+  Ein Punkt am Ende des Servers steht für `.emqxsl.com`. Steht im **QR-Code hinten am Funki** (ohne Name, ca. 100 Zeichen,
+  QR Version 5 mit 0,64-mm-Modulen auf dem 28-mm-Schild) und ist mit Name der **Funki-Code** fürs Gerät.
+- **Pro Funki** gibt es auf der Seite „QR-Codes“: *Code fürs Gerät* (kopieren), *3MF* (mehrfarbiges QR-Schild wie
+  `QR_Schild_mehrfarbig.3mf` aus dem FreeCAD-Makro, Grau + Orange, Sichtseite oben), *PNG* (schwarz/weiß) und *Link*.
+- **Familienmitglied:** Funki ins eigene WLAN bringen (s. u.), QR-Code mit der Handy-Kamera scannen. Die Website ist
+  sofort fertig eingerichtet und kennt alle Funkis. Die Website ist eine installierbare App (PWA, `manifest.webmanifest`,
+  `sw.js`); in der installierten App gibt es einen eigenen QR-Scanner (iPhone-Apps haben einen eigenen Speicher).
+- **Funki:** Auf der WLAN-Einrichtungsseite („Funki-Setup“) gibt es nur noch ein Feld, den Funki-Code. Ist er einmal
+  eingetragen, muss man beim Beschenkten nur noch WLAN und Passwort wählen. A+B 2 s vergisst nur das WLAN.
+  Bei Adressen auf `*.emqxsl.com` (EMQX Cloud) und `*.hivemq.cloud` prüft Funki das Zertifikat.
+- Der QR-Code enthält die Server-Zugangsdaten. Wer ihn scannt, kann der Familie schreiben. Passwort ändern = neue Codes.
 
 Zum Ausprobieren gibt es den öffentlichen Testserver `broker.hivemq.com` (ohne Passwort, jeder kann mitlesen).
 
@@ -51,13 +58,13 @@ Zum Ausprobieren gibt es den öffentlichen Testserver `broker.hivemq.com` (ohne 
 | B kurz | Gelesen (Funki nickt, das Licht zieht sich zusammen) |
 | B lang | Reaktion: A wählt ❤️ 👍 😂 😘, B schickt, A lang bricht ab |
 | A+B kurz | Status: WLAN, Server, Post, Speicher |
-| A+B 2 s | WLAN vergessen und neu einrichten |
+| A+B 2 s | WLAN vergessen und neues WLAN wählen (Server und Name bleiben) |
 
 Nach 60 s ohne Tastendruck schläft Funki ein (Display aus). Ungelesene Post zeigt dann nur noch die Glowbar.
 
 ## Was die Glowbar sagt
 
-Die Leiste spricht immer dieselbe Sprache. Die Website zeigt alles live unter *Funkis → Was die Glowbar sagt*.
+Die Leiste spricht immer dieselbe Sprache. Die Website zeigt alles live unter *Hilfe → Lichter*.
 
 | Licht | Bedeutung |
 |---|---|
@@ -66,7 +73,7 @@ Die Leiste spricht immer dieselbe Sprache. Die Website zeigt alles live unter *F
 | Licht läuft von rechts herein | Post kommt gerade an |
 | zieht sich zur Mitte zusammen | gelesen |
 | füllt sich von links, dann grün | Reaktion gesendet und angekommen (rot = gerade kein Netz, wird nachgeholt) |
-| füllt sich wie ein Balken beim Halten | langer Druck; voll = loslassen. Rot bei A+B = WLAN-Reset |
+| füllt sich wie ein Balken beim Halten | langer Druck; voll = loslassen. Rot bei A+B = neues WLAN |
 | ein Licht wandert hin und her | verbindet sich |
 | blaues Atmen | Einrichtung offen (WLAN „Funki-Setup“) |
 | aus | schläft, nichts Neues |
@@ -79,10 +86,10 @@ Party = Regenbogen, Zwinkern = kurzes Blinzeln rechts.
 
 | Code | Bedeutung | Was tun |
 |---|---|---|
-| E1 (1 rot) | WLAN nicht erreichbar (länger als 30 s) | Router an? WLAN-Passwort geändert? Sonst A+B 2 s halten und neu einrichten |
+| E1 (1 rot) | WLAN nicht erreichbar (länger als 30 s) | Router an? WLAN-Passwort geändert? Sonst A+B 2 s halten und WLAN neu wählen |
 | E2 (2 rot) | Server nicht erreichbar | Internet da? Server-Adresse und Port prüfen |
-| E3 (3 rot) | Server lehnt Benutzer/Passwort ab | A+B 2 s halten und Zugang neu eintragen |
-| E4 (4 rot) | Server-Daten fehlen | A+B 2 s halten und einrichten |
+| E3 (3 rot) | Server lehnt Benutzer/Passwort ab | A+B 2 s halten und neuen Funki-Code einfügen |
+| E4 (4 rot) | Funki-Code fehlt | A+B 2 s halten und Funki-Code einfügen |
 | E5 (5 rot) | Speicher (Flash) defekt | Stecker ziehen und wieder einstecken, sonst neu flashen |
 
 Der Code steht auch auf dem Statusbildschirm (A+B kurz) und, solange Funki online ist, auf der Website.
@@ -93,11 +100,10 @@ Voraussetzung: [PlatformIO](https://platformio.org/) (z. B. als VS-Code-Erweiter
 
 1. XIAO per USB-C anschließen, dann im Ordner `firmware`: `pio run -e xiao -t upload`
 2. Beim ersten Start zeigt Funki „WLAN einrichten“ (Glowbar atmet blau). Am Handy das WLAN **Funki-Setup** wählen,
-   „Configure WiFi“, Heim-WLAN und Passwort, dann Name des Funki, Server-Adresse (ohne `wss://`, z. B.
-   `abc123.ala.eu-central-1.emqxsl.com`), Port `8883`, Benutzer, Passwort und Familien-Kennung eintragen. Speichern.
-3. Auf der Website unter ⚙ den Funki mit seiner Adresse als Empfänger eintragen.
+   „Configure WiFi“, WLAN und Passwort wählen und den **Funki-Code** einfügen (Website → Familie einrichten → QR-Codes
+   → *Code fürs Gerät*). Speichern.
 
-Im Flash stehen danach WLAN und Server-Zugang; A+B 2 s löscht beides wieder.
+Im Flash stehen danach WLAN und Funki-Code; A+B 2 s löscht nur das WLAN. `firmware-merged.bin` löscht alles.
 
 Zusätzlich entsteht `firmware/.pio/build/xiao/firmware-merged.bin` (ein Abbild ab Adresse 0x0).
 

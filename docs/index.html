@@ -5,7 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Funki</title>
 <meta name="description" content="Nachrichten, Bilder und Grüße an Funkis schicken.">
-<meta name="theme-color" content="#0e1424">
+<meta name="theme-color" content="#0b1020">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Funki">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="referrer" content="no-referrer">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -15,178 +22,222 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12 20 4l-4 16-4-6-8-2Z M12 14l8-10" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-dev" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9v2M15 9v2M9.5 13.5q2.5 1.5 5 0M7 20h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.5v.4M12 17h.01" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7Z" fill="currentColor"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 -3)"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 5.5V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9Z M4 7.5 12 12l8-4.5M12 12v9" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.8" fill="currentColor"/><path d="m4 18 5-5 4 4 3-3 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+</svg>
+
 <header class="top">
-  <canvas id="logo" width="96" height="96" aria-hidden="true"></canvas>
-  <b class="brand">Funki</b>
-  <span class="conn" id="conn" data-s="off" title="Verbindung">offline</span>
-  <button class="me" type="button" id="meWrap" hidden title="Einstellungen"><span class="dot" id="meDot"></span><span id="meName"></span> ⚙</button>
+  <a class="brand" href="#" id="home"><canvas id="logo" width="96" height="96" aria-hidden="true"></canvas><span>Funki</span></a>
+  <span class="conn" id="conn" data-s="off" role="status" aria-label="Verbindung"><i></i><span>offline</span></span>
+  <button class="me" type="button" id="meBtn" hidden aria-label="Einstellungen"><span class="av" id="meAv"></span><svg><use href="#i-gear"/></svg></button>
 </header>
+  <nav class="nav" id="nav" hidden>
+    <button type="button" data-v="vSend" aria-pressed="true"><svg><use href="#i-send"/></svg><span>Senden</span></button>
+    <button type="button" data-v="vHist" aria-pressed="false"><svg><use href="#i-hist"/></svg><span>Verlauf</span><b class="badge" id="hb" hidden></b></button>
+    <button type="button" data-v="vDevs" aria-pressed="false"><svg><use href="#i-dev"/></svg><span>Funkis</span></button>
+    <button type="button" data-v="vHelp" aria-pressed="false"><svg><use href="#i-help"/></svg><span>Hilfe</span></button>
+  </nav>
 
 <main>
-  <!-- Einrichtung: alles bleibt nur in diesem Browser -->
-  <section class="view" id="vSetup" hidden>
-    <h1>Einrichten</h1>
-    <p class="note">Alles, was du hier einträgst, bleibt nur in diesem Browser gespeichert. Auf der Website selbst stehen keine Namen und keine Zugangsdaten.</p>
-    <form id="setupForm" class="card" autocomplete="off">
-      <h3>1 · Server</h3>
-      <label class="f">Server-Adresse (WebSocket)<input type="url" id="sUrl" placeholder="wss://….emqxsl.com:8084/mqtt" spellcheck="false"></label>
-      <div class="row2">
-        <label class="f">Benutzername<input type="text" id="sUser" autocomplete="username" spellcheck="false"></label>
-        <label class="f">Passwort<input type="password" id="sPass" autocomplete="current-password"></label>
-      </div>
-      <p class="note"><button class="linkbtn" type="button" id="useTest">Öffentlichen Testserver nehmen</button> (ohne Passwort, nur zum Ausprobieren).</p>
-      <label class="f">Familien-Kennung<span class="inl"><input type="text" id="sPrefix" spellcheck="false"><button class="ib" type="button" id="reroll">neu</button></span></label>
-      <p class="note">Alle Funkis und Seiten einer Familie brauchen dieselbe Kennung. Am Funki trägst du sie beim WLAN-Einrichten ein.</p>
-
-      <h3>2 · Ich</h3>
-      <label class="f">Mein Name (so sehen ihn die anderen)<input type="text" id="sName" maxlength="18"></label>
-      <div class="lbl">Meine Farbe</div><div class="sws" id="sColor"></div>
-      <label class="f">Adresse meines eigenen Funki (optional)<input type="text" id="sFunki" spellcheck="false" placeholder="z. B. kueche"></label>
-
-      <h3>3 · Empfänger</h3>
-      <p class="note">Die Adresse eines Funki steht auf seinem Bildschirm unter A+B (Status).</p>
-      <ul class="devs" id="contacts"></ul>
-      <div class="row2">
-        <label class="f">Name<input type="text" id="cName" maxlength="18" placeholder="z. B. Wohnzimmer"></label>
-        <label class="f">Funki-Adresse<input type="text" id="cId" spellcheck="false" placeholder="z. B. wohnzimmer"></label>
-      </div>
-      <button class="ib" type="button" id="addContact">+ Funki hinzufügen</button>
-
-      <button class="send" type="submit">Speichern und verbinden</button>
-      <p class="err" id="setupErr" role="alert"></p>
-      <p class="note"><button class="linkbtn" type="button" id="cancelSetup" hidden>Abbrechen</button></p>
-    </form>
-
-    <details class="card help">
-      <summary>Einrichtung mit anderen teilen</summary>
-      <p class="note">Erzeugt einen Link mit Server, Kennung und Empfängern, verschlüsselt mit einem Passwort. Den Link und das Passwort schickst du getrennt. Dein Name wird nicht geteilt.</p>
-      <label class="f">Passwort für den Link<input type="password" id="sharePw" minlength="8" autocomplete="new-password"></label>
-      <button class="ib" type="button" id="shareBtn">Link erzeugen</button>
-      <textarea id="shareOut" rows="3" readonly hidden aria-label="Link"></textarea>
+  <!-- Willkommen: noch nicht eingerichtet -->
+  <section class="view hello" id="vHello" hidden>
+    <canvas id="helloFace" width="240" height="240" class="face" aria-hidden="true"></canvas>
+    <h1>Hallo! Ich bin Funki.</h1>
+    <div class="scanhint">
+      <svg class="backside" viewBox="0 0 120 90" aria-hidden="true"><rect x="8" y="6" width="104" height="78" rx="10" fill="#2c3a33"/><rect x="40" y="18" width="40" height="40" rx="3" fill="#ff9a3c"/><path d="M44 22h10v10H44zM66 22h10v10H66zM44 44h10v10H44zM60 38h4v4h-4zM66 46h6v6h-6zM58 48h4v6h-4z" fill="#3b4250"/><rect x="50" y="66" width="20" height="7" rx="3" fill="#11161f"/></svg>
+      <p><b>QR-Code scannen</b><br>Er klebt hinten an deinem Funki.</p>
+    </div>
+    <button class="btn wide cam" type="button" id="scanBtn"><svg><use href="#i-scan"/></svg>QR-Code scannen</button>
+    <details class="paste">
+      <summary>Code einfügen</summary>
+      <form id="pasteForm" class="inl"><input type="text" id="pasteIn" placeholder="https://…/Funki/#f=…" spellcheck="false" autocomplete="off" aria-label="Funki-Link"><button class="btn" type="submit">Los</button></form>
     </details>
-    <details class="card help">
-      <summary>Alles auf diesem Gerät vergessen</summary>
-      <p class="note">Löscht Server, Zugangsdaten, Namen und Empfänger aus diesem Browser.</p>
-      <button class="ib" type="button" id="forget">Jetzt vergessen</button>
-    </details>
+    <button class="linkbtn" type="button" id="toAdmin">Ich richte die Familie ein</button>
   </section>
 
-  <!-- Geteilte Einrichtung übernehmen -->
-  <section class="view" id="vImport" hidden>
-    <canvas id="hello" width="240" height="240" class="hello" aria-hidden="true"></canvas>
-    <h1>Hallo! Ich bin Funki.</h1>
-    <form id="importForm" class="card">
-      <p class="note">Jemand hat dir eine Einrichtung geschickt. Gib das Passwort ein, das du dazu bekommen hast.</p>
-      <label class="f">Passwort<input type="password" id="importPw" required></label>
-      <button class="send" type="submit">Übernehmen</button>
-      <p class="err" id="importErr" role="alert"></p>
-      <p class="note"><button class="linkbtn" type="button" id="importSkip">Selbst einrichten</button></p>
+  <!-- Familie einrichten (einmal, von einer Person) -->
+  <section class="view" id="vAdmin" hidden>
+    <ol class="steps" id="steps">
+      <li><button type="button" data-step="1"><b>1</b><span>Server</span></button></li>
+      <li><button type="button" data-step="2"><b>2</b><span>Funkis</span></button></li>
+      <li><button type="button" data-step="3"><b>3</b><span>QR-Codes</span></button></li>
+    </ol>
+
+    <form class="card step" id="st1" autocomplete="off">
+      <h2>Server</h2>
+      <label class="f">Adresse<input type="text" id="aHost" placeholder="abc123.ala.eu-central-1.emqxsl.com" spellcheck="false" autocapitalize="off" inputmode="url"></label>
+      <div class="row2">
+        <label class="f">Benutzer<input type="text" id="aUser" autocomplete="username" spellcheck="false" autocapitalize="off"></label>
+        <label class="f">Passwort<input type="password" id="aPass" autocomplete="current-password"></label>
+      </div>
+      <details class="more">
+        <summary>Mehr</summary>
+        <div class="row3">
+          <label class="f">Port Funki<input type="number" id="aMport" placeholder="8883" inputmode="numeric"></label>
+          <label class="f">Port Website<input type="number" id="aWport" placeholder="8084" inputmode="numeric"></label>
+          <label class="f">Kennung<input type="text" id="aPrefix" spellcheck="false" autocapitalize="off"></label>
+        </div>
+        <button class="linkbtn" type="button" id="useTest">Öffentlichen Testserver nehmen</button>
+      </details>
+      <p class="err" id="st1Err" role="alert"></p>
+      <button class="send" type="submit">Weiter</button>
     </form>
+
+    <form class="card step" id="st2" hidden autocomplete="off">
+      <h2>Funkis</h2>
+      <ul class="flist" id="flist"></ul>
+      <button class="btn ghost wide" type="button" id="addF"><svg><use href="#i-plus"/></svg>Funki hinzufügen</button>
+      <p class="err" id="st2Err" role="alert"></p>
+      <button class="send" type="submit">Speichern</button>
+    </form>
+
+    <section class="step" id="st3" hidden>
+      <div class="card mine">
+        <label class="f">Dieses Handy gehört zu<select id="aMine"></select></label>
+      </div>
+      <ul class="qrgrid" id="qrgrid"></ul>
+      <button class="send" type="button" id="adminDone">Fertig</button>
+    </section>
+  </section>
+
+  <!-- Einstellungen -->
+  <section class="view" id="vMe" hidden>
+    <div class="card">
+      <h2>Ich</h2>
+      <label class="f">Mein Funki<select id="meFunki"></select></label>
+      <label class="f">Mein Name beim Senden<input type="text" id="meName" maxlength="18"></label>
+      <button class="send" type="button" id="meSave">Speichern</button>
+    </div>
+    <div class="card list">
+      <button type="button" class="row" id="meInstall" hidden><svg><use href="#i-plus"/></svg><span>Als App auf den Startbildschirm</span></button>
+      <button type="button" class="row" id="meAdmin"><svg><use href="#i-gear"/></svg><span>Familie einrichten</span></button>
+      <button type="button" class="row" id="meShare"><svg><use href="#i-scan"/></svg><span>QR-Codes zeigen</span></button>
+      <button type="button" class="row danger" id="meForget"><svg><use href="#i-trash"/></svg><span>Auf diesem Gerät abmelden</span></button>
+    </div>
   </section>
 
   <!-- Senden -->
-  <section class="view" id="vSend" hidden>
-    <div class="lbl">An</div>
-    <div class="chips" id="to"></div>
-    <p class="note" id="toEmpty" hidden>Noch keine Empfänger. Trag sie unter ⚙ oben rechts ein.</p>
-
-    <div class="device">
-      <div class="bezel"><canvas id="pv" width="240" height="240" aria-label="Vorschau, so erscheint es auf Funki"></canvas></div>
-      <div class="glow" id="glowPv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-      <div class="devrow"><span class="note" id="size">240 × 240</span><button class="ib" type="button" id="playMood">Gefühl ansehen</button></div>
-    </div>
-
-    <div class="seg" id="kind" role="group" aria-label="Art der Nachricht">
-      <button type="button" data-k="text" aria-pressed="true">Schreiben</button>
-      <button type="button" data-k="draw" aria-pressed="false">Malen</button>
-      <button type="button" data-k="photo" aria-pressed="false">Foto</button>
-    </div>
-
-    <div id="pText">
-      <textarea id="tx" maxlength="160" rows="3" placeholder="Was möchtest du sagen?" aria-label="Nachricht"></textarea>
-      <p class="note">Tipp: <b>*Wörter in Sternchen*</b> werden farbig hervorgehoben. Emojis gehen auch.</p>
-      <div class="lbl">Schrift</div><div class="chips" id="fonts"></div>
-      <div class="lbl">Hintergrund</div><div class="sws" id="bgs"></div>
-      <div class="lbl">Ausrichtung</div>
-      <div class="seg small" id="align"><button type="button" data-a="center" aria-pressed="true">Mitte</button><button type="button" data-a="left" aria-pressed="false">Links</button></div>
-    </div>
-
-    <div id="pDraw" hidden>
-      <p class="note">Male direkt in die Vorschau oben.</p>
-      <div class="tools">
-        <div class="seg small" id="tool"><button type="button" data-t="pen" aria-pressed="true">Stift</button><button type="button" data-t="erase" aria-pressed="false">Radierer</button><button type="button" data-t="text" aria-pressed="false">Text</button><button type="button" data-t="sticker" aria-pressed="false">Sticker</button></div>
-        <button class="ib" type="button" id="undo">Zurück</button><button class="ib" type="button" id="clr">Leeren</button>
-      </div>
-      <input type="text" id="dtxt" maxlength="40" placeholder="Text eingeben, dann in die Vorschau tippen" hidden>
-      <div class="chips" id="stickers" hidden></div>
-      <div class="lbl">Farbe</div><div class="sws" id="pens"></div>
-      <div class="lbl">Dicke</div><div class="sws" id="sizes"></div>
-      <div class="lbl">Untergrund</div><div class="chips" id="dbgs"></div>
-    </div>
-
-    <div id="pPhoto" hidden>
-      <label class="filebtn">Foto auswählen<input type="file" id="ph" accept="image/*"></label>
-      <div id="phCtl" hidden>
-        <p class="note">Zum Verschieben in der Vorschau ziehen.</p>
-        <label class="f">Zoom<input type="range" id="zoom" min="1" max="3" step="0.01" value="1"></label>
-        <label class="f">Bildunterschrift (optional)<input type="text" id="cap" maxlength="40"></label>
-        <button class="ib" type="button" id="toDraw">Darauf malen</button>
+  <section class="view compose" id="vSend" hidden>
+    <div class="stage">
+      <div class="to" id="to" role="group" aria-label="An"></div>
+      <div class="device">
+        <div class="bezel"><canvas id="pv" width="240" height="240" aria-label="Vorschau, so erscheint es auf Funki"></canvas>
+          <button class="play" type="button" id="playMood" aria-label="Gefühl ansehen"><svg><use href="#i-play"/></svg></button></div>
+        <div class="glow" id="glowPv" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
       </div>
     </div>
 
-    <div class="lbl">Funki-Gefühl beim Öffnen</div><div class="chips" id="moods"></div>
-    <p class="note">Die Glowbar spielt das Gefühl mit und atmet danach in deiner Farbe, bis die Nachricht gelesen ist.</p>
+    <div class="panel">
+      <div class="seg" id="kind" role="group" aria-label="Art der Nachricht">
+        <button type="button" data-k="text" aria-pressed="true">Schreiben</button>
+        <button type="button" data-k="draw" aria-pressed="false">Malen</button>
+        <button type="button" data-k="photo" aria-pressed="false">Foto</button>
+      </div>
 
-    <button class="send" type="button" id="send">Senden</button>
+      <div id="pText" class="opts">
+        <textarea id="tx" maxlength="160" rows="3" placeholder="Was möchtest du sagen?" aria-label="Nachricht"></textarea>
+        <div class="optrow nw"><div class="chips scroll" id="fonts" aria-label="Schrift"></div>
+          <div class="seg mini" id="align"><button type="button" data-a="center" aria-pressed="true" aria-label="Mittig"><svg viewBox="0 0 24 24"><path d="M5 7h14M8 12h8M6 17h12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><button type="button" data-a="left" aria-pressed="false" aria-label="Links"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h8M5 17h12" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button></div></div>
+        <div class="sws" id="bgs" aria-label="Hintergrund"></div>
+      </div>
+
+      <div id="pDraw" class="opts" hidden>
+        <div class="optrow nw">
+          <div class="seg mini grow" id="tool"><button type="button" data-t="pen" aria-pressed="true">Stift</button><button type="button" data-t="erase" aria-pressed="false">Radierer</button><button type="button" data-t="text" aria-pressed="false">Text</button><button type="button" data-t="sticker" aria-pressed="false">Sticker</button></div>
+          <button class="ib" type="button" id="undo" aria-label="Rückgängig"><svg><use href="#i-undo"/></svg></button><button class="ib" type="button" id="clr" aria-label="Leeren"><svg><use href="#i-trash"/></svg></button>
+        </div>
+        <input type="text" id="dtxt" maxlength="40" placeholder="Text, dann ins Bild tippen" hidden>
+        <div class="chips stick scroll" id="stickers" hidden></div>
+        <div class="sws" id="pens" aria-label="Farbe"></div>
+        <div class="optrow nw"><div class="sws" id="sizes" aria-label="Dicke"></div><div class="chips scroll" id="dbgs" aria-label="Untergrund"></div></div>
+      </div>
+
+      <div id="pPhoto" class="opts" hidden>
+        <label class="filebtn"><svg><use href="#i-img"/></svg><span>Foto wählen</span><input type="file" id="ph" accept="image/*"></label>
+        <div id="phCtl" hidden>
+          <input type="range" id="zoom" min="1" max="3" step="0.01" value="1" aria-label="Zoom">
+          <input type="text" id="cap" maxlength="40" placeholder="Bildunterschrift" aria-label="Bildunterschrift">
+          <button class="btn ghost" type="button" id="toDraw">Darauf malen</button>
+        </div>
+      </div>
+
+      <div class="moods" id="moods" role="group" aria-label="Gefühl"></div>
+
+      <button class="send" type="button" id="send"><svg><use href="#i-send"/></svg><span>Senden</span></button>
+    </div>
   </section>
 
   <!-- Verlauf -->
   <section class="view" id="vHist" hidden>
-    <h2>Verlauf</h2>
-    <div class="seg small" id="histFilter"><button type="button" data-h="all" aria-pressed="true">Alle</button><button type="button" data-h="mine" aria-pressed="false">Von mir</button><button type="button" data-h="me" aria-pressed="false">An mich</button></div>
+    <div class="seg" id="histFilter"><button type="button" data-h="all" aria-pressed="true">Alle</button><button type="button" data-h="mine" aria-pressed="false">Von mir</button><button type="button" data-h="me" aria-pressed="false">An mich</button></div>
     <ul class="hist" id="hist"></ul>
-    <p class="note" id="histEmpty">Noch nichts verschickt.</p>
+    <div class="empty" id="histEmpty"><canvas width="240" height="240" class="face sm" id="emptyFace" aria-hidden="true"></canvas><p>Noch nichts hier.</p></div>
   </section>
 
-  <!-- Geräte -->
+  <!-- Funkis -->
   <section class="view" id="vDevs" hidden>
-    <h2>Funkis</h2>
     <ul class="devs" id="devs"></ul>
-    <details class="card help">
-      <summary>Einen Funki einrichten</summary>
-      <ol>
-        <li>Funki einstecken. Beim ersten Start (oder nach A+B zwei Sekunden halten) zeigt er „WLAN einrichten“ und die Glowbar atmet blau.</li>
-        <li>Am Handy das WLAN <b>Funki-Setup</b> wählen. Die Einrichtungsseite öffnet sich von selbst (sonst <b>192.168.4.1</b> aufrufen).</li>
-        <li>„Configure WiFi“ antippen, Heim-WLAN wählen, Passwort eingeben und den Namen des Funki, die Server-Daten und die Familien-Kennung eintragen (dieselben wie unter ⚙).</li>
-        <li>Speichern. Funki wacht auf. A+B kurz zeigt seine Adresse, die trägst du unter ⚙ als Empfänger ein.</li>
-      </ol>
-    </details>
-    <details class="card help">
-      <summary>Was die Glowbar sagt</summary>
+  </section>
+
+  <!-- Hilfe -->
+  <section class="view help" id="vHelp" hidden>
+    <div class="seg" id="helpTabs"><button type="button" data-h="keys" aria-pressed="true">Tasten</button><button type="button" data-h="glow" aria-pressed="false">Lichter</button><button type="button" data-h="fix" aria-pressed="false">Probleme</button></div>
+
+    <div id="hKeys">
+      <div class="keycard"><h3>Funki schaut dich an</h3>
+        <dl><dt><kbd>A</kbd></dt><dd>Neue Post öffnen</dd><dt><kbd>A</kbd> lang</dt><dd>Alte Nachrichten</dd><dt><kbd>B</kbd></dt><dd>Funki nickt</dd><dt><kbd>B</kbd> lang</dt><dd>Funki freut sich</dd></dl></div>
+      <div class="keycard"><h3>Nachricht ist offen</h3>
+        <dl><dt><kbd>A</kbd></dt><dd>Nächste</dd><dt><kbd>B</kbd></dt><dd>Gelesen</dd><dt><kbd>B</kbd> lang</dt><dd>Antworten mit ❤️ 👍 😂 😘</dd><dt><kbd>A</kbd> lang</dt><dd>Alte Nachrichten</dd></dl></div>
+      <div class="keycard"><h3>Alte Nachrichten</h3>
+        <dl><dt><kbd>A</kbd></dt><dd>Ältere</dd><dt><kbd>B</kbd></dt><dd>Neuere</dd><dt><kbd>B</kbd> lang</dt><dd>Antworten</dd><dt><kbd>A</kbd> lang</dt><dd>Zurück</dd></dl></div>
+      <div class="keycard"><h3>Antworten</h3>
+        <dl><dt><kbd>A</kbd></dt><dd>Nächstes Zeichen</dd><dt><kbd>B</kbd></dt><dd>Abschicken</dd><dt><kbd>A</kbd> lang</dt><dd>Abbrechen</dd></dl></div>
+      <div class="keycard"><h3>Immer</h3>
+        <dl><dt><kbd>A</kbd>+<kbd>B</kbd></dt><dd>Status: WLAN, Server, Fehler</dd><dt><kbd>A</kbd>+<kbd>B</kbd> 2 s</dt><dd>Neues WLAN einrichten</dd><dt>Dunkel?</dt><dd>Funki schläft. Irgendeine Taste weckt ihn.</dd></dl></div>
+    </div>
+
+    <div id="hGlow" hidden>
       <ul class="legend" id="legend"></ul>
-      <h3>Fehlercodes: rote Lichter von links zählen</h3>
+      <h3 class="sub">Fehler: rote Lichter von links zählen</h3>
       <ul class="legend" id="errLegend"></ul>
-    </details>
-    <details class="card help">
-      <summary>Tasten am Funki</summary>
-      <table class="keys">
-        <tr><td>A kurz</td><td>Aufwecken, neue Nachricht öffnen, weiter</td></tr>
-        <tr><td>A lang</td><td>Archiv: A älter, B neuer, A lang zurück</td></tr>
-        <tr><td>B kurz</td><td>Gelesen</td></tr>
-        <tr><td>B lang</td><td>Reaktion schicken (A wählt, B schickt)</td></tr>
-        <tr><td>A+B kurz</td><td>Status (WLAN, Server, Speicher)</td></tr>
-        <tr><td>A+B 2 s</td><td>WLAN vergessen und neu einrichten</td></tr>
-      </table>
-    </details>
+    </div>
+
+    <div id="hFix" hidden>
+      <details class="fix"><summary>Neues WLAN oder neuer Router</summary>
+        <ol><li><kbd>A</kbd>+<kbd>B</kbd> 2 Sekunden halten, bis die Leiste rot voll ist.</li><li>Funki atmet blau. Am Handy das WLAN <b>Funki-Setup</b> wählen.</li><li><b>Configure WiFi</b> → eigenes WLAN → Passwort → <b>Save</b>.</li></ol></details>
+      <details class="fix"><summary>Funki bekommt keine Post</summary>
+        <ol><li><kbd>A</kbd>+<kbd>B</kbd> kurz: Steht bei Fehler etwas? Dann unter <i>Lichter</i> nachsehen.</li><li>Hier unter <i>Funkis</i>: Ist er online?</li><li>Stecker kurz ziehen und wieder einstecken.</li></ol></details>
+      <details class="fix"><summary>Funki ist ganz dunkel</summary>
+        <ol><li>Taste drücken: Er schläft vielleicht nur.</li><li>Leuchtet auch die Leiste nicht: Kabel und Netzteil prüfen.</li></ol></details>
+      <details class="fix"><summary>Diese Seite sagt „offline“</summary>
+        <ol><li>Hat das Handy Internet?</li><li>Seite neu laden.</li><li>Immer noch? Dann den QR-Code am Funki noch einmal scannen.</li></ol></details>
+      <details class="fix"><summary>Neues Handy oder anderer Browser</summary>
+        <ol><li>QR-Code hinten am Funki scannen. Fertig.</li></ol></details>
+      <details class="fix"><summary>Nichts hilft</summary>
+        <p>Foto vom Status-Bildschirm (<kbd>A</kbd>+<kbd>B</kbd>) an die Person schicken, die Funki gebaut hat.</p></details>
+    </div>
   </section>
 </main>
 
+<div class="scanner" id="scanner" hidden>
+  <video id="scanVideo" playsinline muted></video>
+  <div class="frame" aria-hidden="true"></div>
+  <button class="btn ghost" type="button" id="scanClose">Abbrechen</button>
+</div>
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
-
-<nav class="nav" id="nav" hidden>
-  <button type="button" data-v="vSend" aria-pressed="true">Senden</button>
-  <button type="button" data-v="vHist" aria-pressed="false">Verlauf<span class="badge" id="hb" hidden></span></button>
-  <button type="button" data-v="vDevs" aria-pressed="false">Funkis</button>
-</nav>
 </body>
 </html>

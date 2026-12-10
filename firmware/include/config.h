@@ -6,7 +6,7 @@
 #define SIMULATION 0          // 1 = Wokwi (ILI9341 statt ST7789, festes WLAN "Wokwi-GUEST")
 #endif
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.1.0"
 
 // ---------- Pins (XIAO ESP32C3) ----------
 // Bezeichnung auf dem XIAO  ->  GPIO

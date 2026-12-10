@@ -87,6 +87,7 @@ int rssi();
 void queueEvent(const char* id);   // Zustand einer Nachricht melden (wird in loop() gesendet)
 void queueClear(const char* id);   // retained Nachricht auf dem Broker löschen
 void publishStatus();
-void resetWifi();                  // WLAN und Einrichtung vergessen, neu starten
+void resetWifi();                  // WLAN vergessen (Server/Name bleiben), neu starten
+bool parseCode(const char* code);  // Funki-Code von der Website übernehmen (true = erkannt + gespeichert)
 uint32_t now();                    // Unix-Zeit (0 = noch keine Uhrzeit)
 }  // namespace net

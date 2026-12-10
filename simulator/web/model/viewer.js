@@ -24,7 +24,7 @@ const UI = [
   ['display', 'Display 1,3" ST7789 + Stecker', 'kauf', [V(0, 0, 45), N.clone().multiplyScalar(15)], 'Waveshare 1,3" IPS 240 × 240. Hinten der 8-polige PH2.0-Stecker mit dem Display-Kabel (auf 14 cm gekürzt).'],
   ['stick', 'NeoPixel-Stick 8 × WS2812', 'kauf', [V(0, 0, 45), V(0, -16, 0)], 'Die Glowbar. Wird links am Eingang (DIN) angelötet: 5V, DIN, GND.'],
   ['xiao', 'XIAO ESP32-C3', 'kauf', [V(0, 0, 8)], 'Das Gehirn. Alle Kabel werden direkt auf seine Pads gelötet (11 Lötstellen).'],
-  ['antenne', 'WLAN-Antenne (FPC)', 'kauf', [V(0, 8, 0)], 'Klebt innen an der Rückwand, Kabel mit U.FL-Stecker zum XIAO.'],
+  ['antenne', 'WLAN-Antenne (FPC)', 'kauf', [V(0, 8, 0)], 'Klebt innen an der Rückwand. Das Kabel läuft im Bogen zur U.FL-Buchse vorne auf dem XIAO (Stecker nur aufdrücken, er klickt).'],
   ['taster', 'Taster A + B auf Taster-Platine', 'kauf', [V(0, 0, 45), V(0, 0, -12)], 'Zwei 6 × 6-mm-Taster auf einem Lochraster-Streifen 21 × 4, hängt an 2 Domen unter dem Deckel.'],
   ['ledboard', 'LED-Platinchen (Diode, 330 Ω, Elko)', 'kauf', [V(0, 0, 12)], 'Lochraster 8 × 6 im Chassis: Diode 1N4001 (B2→B6, Ring bei B6), Widerstand 330 Ω (D2–D6), Elko 100 µF (+ E7, – F7).'],
   ['usb', 'USB-C-Stecker (Platzbedarf)', 'kauf', [V(0, 26, 0)], 'Nur zum Prüfen, ob ein dicker Stecker durch die Rückwand passt.'],
@@ -43,7 +43,7 @@ function uiKey(p) {
   if (n.startsWith('QR_')) return 'qr';
   if (n === 'Lochraster_LED' || ['Diode_1N4001', 'Widerstand_330R', 'Elko_100uF'].includes(g)) return 'ledboard';
   if (n === 'Lochraster_Taster' || g === 'Taster_A' || g === 'Taster_B') return 'taster';
-  return { Display_auf_Schraege: 'display', NeoPixel_Stick: 'stick', XIAO_ESP32C001: 'xiao', WLAN_Antenne: 'antenne', USB_C_Stecker_gesteckt: 'usb', Normteile: 'schrauben', Normteile_Schraege: 'schrauben' }[g] || 'schrauben';
+  return { Display_auf_Schraege: 'display', NeoPixel_Stick: 'stick', XIAO_ESP32C001: 'xiao', WLAN_Antenne: 'antenne', Antennenleitung: 'antenne', USB_C_Stecker_gesteckt: 'usb', Normteile: 'schrauben', Normteile_Schraege: 'schrauben' }[g] || 'schrauben';
 }
 // Schrauben/Muttern explodieren mit dem Teil, in dem sie sitzen
 function hostKey(p) {

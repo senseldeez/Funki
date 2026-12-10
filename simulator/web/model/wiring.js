@@ -42,8 +42,7 @@ export const BOARD_INFO = {
 <p class="note">Kameraknopf „Platinchen unten“ zeigt die Lötseite mit den Zinnbahnen.</p>`,
   taster: `<table class="m3t"><tr><th>Taste A</th><td>Beine A6, A8, D6, D8</td></tr><tr><th>Taste B</th><td>Beine A14, A16, D14, D16</td></tr>
 <tr><th>Unten</th><td>Brücke D8 → D14 (abgeknipstes Bein)</td></tr>
-<tr><th>Kabel</th><td><span class="sw-y"></span>A6 → XIAO D1 · <span class="sw-y"></span>A16 → XIAO D2 · <span class="sw-k"></span>D11 → LED-Platinchen F5</td></tr></table>
-<p class="note">Im FreeCAD-Modell ist die Platine noch 20 × 4, die Bauanleitung sagt 21 × 4 (Taster mittig). Hier ist sie wie in der Anleitung gezeigt.</p>`,
+<tr><th>Kabel</th><td><span class="sw-y"></span>A6 → XIAO D1 · <span class="sw-y"></span>A16 → XIAO D2 · <span class="sw-k"></span>D11 → LED-Platinchen F5</td></tr></table>`,
 };
 
 export function buildWiring(THREE, meta, byKey, clip) {
@@ -57,9 +56,7 @@ export function buildWiring(THREE, meta, byKey, clip) {
 
   // Die FreeCAD-Aderstummel am Display-Stecker ersetzen wir durch die verlegten Adern
   for (const m of byKey.display || []) if (m.userData.ader !== undefined) m.userData.hideAlways = true;
-  // Das Antennen-Koaxkabel liegt in FreeCAD gerade und ragt aus dem Gehäuse: hier verlegt
-  for (const m of byKey.antenne || []) if (/Feature09[01]$/.test(m.userData.part.name)) m.userData.hideAlways = true;
-  // Taster-Beine: in FreeCAD um 90° gedreht gegenüber der Bauanleitung (A6, A8, D6, D8) → hier nach Anleitung
+  // Taster-Beine: hier genau in den Löchern A6, A8, D6, D8 (A14 …) gezeichnet, die aus FreeCAD ausgeblendet
   for (const m of byKey.taster || []) if (m.userData.part && /^Taster_/.test(m.userData.part.group) && m.userData.part.bbox[2] < 41) m.userData.hideAlways = true;
 
   // ---------- Platinen ----------
@@ -211,13 +208,10 @@ export function buildWiring(THREE, meta, byKey, clip) {
     else pts.push([47, 30 + spread, 12.5 + i * 0.2, 0.7], [XL - 1.8, py, 9.5, 1], [XL - 0.4, py, 7.6, 1]);
     pts.push([...xp(ziel), 1]);
     W.push({ title: `Display-Kabel: ${LCD_ADERN[i]}`, from: `Display-Stecker Pin ${i + 1} (${LCD_ADERN[i]})`, to: `XIAO ${ziel}`, color: LCD_FARBEN[i], colorName: 'Aderfarbe laut Bauanleitung (kann je nach Lieferung abweichen)', len: '14 cm (Kabel gekürzt)', a: 'display', b: 'xiao', r: 0.48, pts, tips: [false, true],
-      note: ziel === 'GND' ? 'Liegt unter der XIAO-Klemme: dort sind über den Pads nur 3,2 mm Platz. Kabel flach zur Seite wegführen.' : i === 0 || i === 6 ? 'VCC und RST werden zusammen verdrillt und gemeinsam auf 3V3 gelötet (RST bleibt so dauerhaft „aus“; die Firmware schickt einen Software-Reset).' : '' });
+      note: ziel === 'GND' ? 'Liegt unter der XIAO-Klemme (Aussparung, 4,5 mm Luft über dem Pad). Kabel zur Seite wegführen.' : i === 0 || i === 6 ? 'VCC und RST werden zusammen verdrillt und gemeinsam auf 3V3 gelötet (RST bleibt so dauerhaft „aus“; die Firmware schickt einen Software-Reset).' : '' });
   });
 
-  W.push({ title: 'Antennenkabel (Koax mit U.FL)', from: 'WLAN-Antenne an der Rückwand', to: 'XIAO U.FL-Buchse (vorne auf dem XIAO)', color: '#1b1b1f', colorName: 'schwarz (dünnes Koax)', len: 'fest an der Antenne', a: 'antenne', b: 'xiao', r: 0.56, tips: [false, false],
-    pts: [[56, 45.6, 24, 0], [59, 44.5, 21, 0.1], [60, 41, 14.5, 0.35], [52, 32, 11, 0.8], [47, 27.2, 9.4, 1], [47, 26.7, 7.95, 1]],
-    note: 'Der U.FL-Stecker wird nur aufgedrückt (klickt hörbar). In FreeCAD liegt dieses Kabel gerade und ragt aus dem Gehäuse; hier ist es so verlegt, wie es im Gerät liegen kann.' });
-  const KLEMME = 'Das Pad liegt unter der XIAO-Klemme: dort sind über dem Pad nur 3,2 mm Platz. Kabel flach zur Seite wegführen, Lötstelle klein halten.';
+  const KLEMME = 'Das Pad liegt unter der XIAO-Klemme. Sie hat dort Aussparungen mit 4,5 mm Luft über dem Pad; Lötstelle trotzdem klein halten und das Kabel zur Seite wegführen.';
   for (const o of W) if (/XIAO (5V|GND|D0|D1)\b/.test(o.from + ' ' + o.to) && !o.note) o.note = KLEMME;
   for (const o of W) kabel(o);
   function update(e) {

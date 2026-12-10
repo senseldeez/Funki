@@ -1,7 +1,9 @@
 // WLAN (WiFiManager) + MQTT über TLS
 //
-// Server, Zugang und Familien-Kennung werden beim Einrichten auf der WLAN-Seite eingegeben und im
-// Flash (Preferences) gespeichert – nichts davon steht im Code oder im Repo.
+// Server, Zugang, Familien-Kennung und Name kommen beim Einrichten als EIN "Funki-Code" auf der WLAN-Seite
+// (die Website erzeugt ihn unter "Familie einrichten", Format siehe parseCode bzw. docs/link.js) und werden im
+// Flash (Preferences) gespeichert – nichts davon steht im Code oder im Repo. "WLAN vergessen" (A+B 2 s)
+// löscht nur das WLAN: Beim Beschenkten muss man danach nur noch WLAN und Passwort wählen.
 //
 // Topics (P = Familien-Kennung, <dev> = Funki-Adresse = Name klein geschrieben, z. B. "kueche"):
 //   P/inbox/<dev>/<id>   retained, von der Website: Kopfzeile (JSON) + '\n' + JPEG
@@ -39,7 +41,7 @@ static bool statusDirty = false;
 
 #if !SIMULATION
 static WiFiManager wm;
-static WiFiManagerParameter *pName, *pHost, *pPort, *pUser, *pPass, *pPfx;
+static WiFiManagerParameter* pCode;
 #endif
 
 // ---------- Warteschlangen (Senden passiert in loop(), nie im Empfangs-Callback) ----------
@@ -87,10 +89,10 @@ uint8_t error() {
 
 const char* errorText(uint8_t e) {
   switch (e) {
-    case E_WIFI: return "WLAN nicht erreichbar";
+    case E_WIFI: return "Kein WLAN";
     case E_SERVER: return "Server nicht erreichbar";
     case E_LOGIN: return "Server-Zugang falsch";
-    case E_CONFIG: return "Server fehlt (einrichten)";
+    case E_CONFIG: return "Funki-Code fehlt";
     case E_STORAGE: return "Speicher defekt";
     default: return "alles gut";
   }
@@ -125,6 +127,7 @@ static void loadSettings() {
   strlcpy(pass, pr.getString("pass", "").c_str(), sizeof(pass));
   strlcpy(pfx, pr.getString("pfx", "").c_str(), sizeof(pfx));
   port = pr.getUShort("port", 8883);
+  String id = pr.getString("id", "");
   pr.end();
 #if SIMULATION
   // Wokwi: öffentlicher Testserver (ohne Passwort, jeder kann mitlesen)
@@ -133,8 +136,60 @@ static void loadSettings() {
   if (!pfx[0]) strlcpy(pfx, SIM_PREFIX, sizeof(pfx));
 #endif
   strlcpy(name, s.c_str(), sizeof(name));
-  makeId(name, devId, sizeof(devId));
+  if (id.length()) strlcpy(devId, id.c_str(), sizeof(devId));   // Adresse aus dem Funki-Code (steht so im QR-Code)
+  else makeId(name, devId, sizeof(devId));
   if (!name[0]) strlcpy(name, devId, sizeof(name));
+}
+
+// ---------- Funki-Code ----------
+// https://senseldeez.github.io/Funki/#f=<server>~<benutzer>~<passwort>~<kennung>~<adresse>~<name>
+// <server> = host[:mqtts-port[:wss-port]], ein Punkt am Ende steht für ".emqxsl.com". Felder URL-kodiert.
+static String urlDecode(const String& in) {
+  String o;
+  for (unsigned i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '%' && i + 2 < in.length() && isxdigit((unsigned char)in[i + 1]) && isxdigit((unsigned char)in[i + 2])) {
+      char h[3] = {in[i + 1], in[i + 2], 0};
+      o += (char)strtol(h, nullptr, 16);
+      i += 2;
+    } else o += (c == '+' ? ' ' : c);
+  }
+  return o;
+}
+
+bool parseCode(const char* code) {
+  String s = String(code);
+  s.trim();
+  int at = s.indexOf("#f=");
+  if (at >= 0) s = s.substring(at + 3);
+  else if (s.startsWith("f=")) s = s.substring(2);
+  else return false;
+  String f[6];
+  int n = 0, from = 0;
+  while (n < 6) {
+    int t = s.indexOf('~', from);
+    f[n++] = urlDecode(t < 0 ? s.substring(from) : s.substring(from, t));
+    if (t < 0) break;
+    from = t + 1;
+  }
+  if (n < 5 || !f[0].length() || !f[3].length() || !f[4].length()) return false;
+  String h = f[0];
+  uint16_t mp = 8883;
+  int c = h.indexOf(':');
+  if (c >= 0) { int p = atoi(h.substring(c + 1).c_str()); if (p > 0 && p < 65536) mp = p; h = h.substring(0, c); }
+  if (h.endsWith(".")) h += "emqxsl.com";
+  h.toLowerCase();
+  Preferences pr;
+  pr.begin("funki", false);
+  pr.putString("host", h);
+  pr.putUShort("port", mp);
+  pr.putString("user", f[1]);
+  pr.putString("pass", f[2]);
+  pr.putString("pfx", f[3]);
+  pr.putString("id", f[4]);
+  pr.putString("name", n >= 6 && f[5].length() ? f[5] : f[4]);
+  pr.end();
+  return true;
 }
 
 static void onMqtt(char* topic, byte* payload, unsigned int len) {
@@ -207,28 +262,14 @@ static bool connectMqtt() {
 
 #if !SIMULATION
 static void saveParams() {
-  if (!pName) return;
-  Preferences pr;
-  pr.begin("funki", false);
-  pr.putString("name", pName->getValue());
-  String h = String(pHost->getValue());
-  h.trim();
-  h.replace("wss://", ""); h.replace("mqtts://", ""); h.replace("https://", "");
-  int cut = h.indexOf(':'); if (cut < 0) cut = h.indexOf('/');
-  if (cut >= 0) h = h.substring(0, cut);           // falls jemand die ganze Website-Adresse einfügt
-  pr.putString("host", h);
-  int p = atoi(pPort->getValue());
-  pr.putUShort("port", p > 0 && p < 65536 ? p : 8883);
-  pr.putString("user", pUser->getValue());
-  pr.putString("pass", pPass->getValue());
-  String k = String(pPfx->getValue());
-  k.trim();
-  pr.putString("pfx", k);
-  pr.end();
+  if (!pCode) return;
+  const char* code = pCode->getValue();
+  if (!code[0]) return;                            // leer = bisherige Einrichtung behalten
+  if (!parseCode(code)) { Serial.println("[net] Funki-Code nicht erkannt"); return; }
   mqttFails = 0; lastRc = 0;
   if (mqtt.connected()) mqtt.disconnect();
   loadSettings();
-  Serial.printf("[net] Name gespeichert: %s (%s)\n", name, devId);
+  Serial.printf("[net] Funki-Code gespeichert: %s (%s) @ %s\n", name, devId, host);
 }
 #endif
 
@@ -241,17 +282,13 @@ void begin(MsgHandler onMessage) {
 #if SIMULATION
   WiFi.begin("Wokwi-GUEST", "", 6);
 #else
-  static char portTxt[6];
-  snprintf(portTxt, sizeof(portTxt), "%u", port);
-  static WiFiManagerParameter head("<hr><h3>Funki</h3>");
-  pName = new WiFiManagerParameter("name", "Name dieses Funki (z. B. K&uuml;che)", name, 19);
-  static WiFiManagerParameter head2("<h3>Server</h3><small>Dieselben Angaben wie auf der Website unter &#9881;.</small>");
-  pHost = new WiFiManagerParameter("host", "Server-Adresse (z. B. abc123.ala.eu-central-1.emqxsl.com)", host, 63);
-  pPort = new WiFiManagerParameter("port", "Port (TLS)", portTxt, 5, "type='number'");
-  pUser = new WiFiManagerParameter("user", "Benutzername", user, 47);
-  pPass = new WiFiManagerParameter("pass", "Passwort", pass, 63, "type='password'");
-  pPfx = new WiFiManagerParameter("pfx", "Familien-Kennung", pfx, 31);
-  for (WiFiManagerParameter* p : {&head, pName, &head2, pHost, pPort, pUser, pPass, pPfx}) wm.addParameter(p);
+  // Nur ein Feld: der Funki-Code von der Website. Ist der Funki schon eingerichtet (z. B. beim Beschenkten),
+  // bleibt es leer und man wählt nur das WLAN. Das Passwort steht deshalb nie sichtbar auf der Seite.
+  const bool ready = host[0] && pfx[0];
+  static WiFiManagerParameter head(ready ? "<hr><small>Funki ist schon eingerichtet. Nur WLAN w&auml;hlen und speichern.</small>"
+                                         : "<hr><h3>Funki-Code</h3><small>Von der Funki-Website: Familie einrichten &rarr; QR-Codes &rarr; Code f&uuml;rs Ger&auml;t.</small>");
+  pCode = new WiFiManagerParameter("code", ready ? "Neuer Funki-Code (sonst leer lassen)" : "Funki-Code", "", 300);
+  for (WiFiManagerParameter* p : {&head, pCode}) wm.addParameter(p);
   wm.setSaveParamsCallback(saveParams);
   wm.setTitle("Funki einrichten");
   static std::vector<const char*> menu = {"wifi", "exit"};
@@ -268,14 +305,10 @@ void begin(MsgHandler onMessage) {
 #endif
 }
 
-void resetWifi() {
+void resetWifi() {   // nur das WLAN vergessen; Server, Name und Adresse bleiben
 #if !SIMULATION
   wm.resetSettings();
 #endif
-  Preferences pr;
-  pr.begin("funki", false);
-  pr.clear();
-  pr.end();
   delay(300);
   ESP.restart();
 }

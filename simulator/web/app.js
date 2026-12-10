@@ -2,6 +2,7 @@
 import { Broker } from './sim/broker.js';
 import { SimDevice } from './sim/device.js';
 import { LEGEND, ERRORS } from './site/glow.js';
+import { makeFragment, makeLink } from './site/link.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,9 +11,17 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const SIM = {
   ssid: 'Familie-WLAN', wpass: 'sterne2026',
   host: 'q7c2e0a1.ala.eu-central-1.emqxsl.com', user: 'familie', pass: 'funki-2026',
-  pfx: 'funki-k8m2p7qd', devName: 'Küche', devId: 'kueche',
+  pfx: 'fk8m2p', devName: 'Küche', devId: 'kueche',
 };
-const wsUrl = () => `wss://${SIM.host}:8084/mqtt`;
+// so wie unter "Familie einrichten" auf der Website angelegt
+const FAM = { server: { host: SIM.host, mport: 8883, wport: 0, user: SIM.user, pass: SIM.pass }, prefix: SIM.pfx };
+const FUNKIS = [{ id: SIM.devId, name: SIM.devName, color: '#35c27e' }, { id: 'oma-opa', name: 'Oma & Opa', color: '#ff5fa2' }];
+const famNow = () => ({ ...FAM, server: { ...FAM.server, pass: broker.cfg.pass } });
+const funkiCode = () => makeLink(famNow(), FUNKIS[0], true);           // fürs Gerät ("Code fürs Gerät")
+const qrFragment = () => makeFragment(famNow(), FUNKIS[1]);              // QR-Code hinten an "Oma & Opa"
+function publishCfg() {
+  broker.retained.set(SIM.pfx + '/cfg', { payload: new TextEncoder().encode(JSON.stringify({ v: 1, funkis: FUNKIS, t: Math.floor(Date.now() / 1000) })), qos: 1 });
+}
 
 // ---------- Welt ----------
 const broker = new Broker();
@@ -127,14 +136,15 @@ function scenario(kind) {
   dev.files.clear();
   try { localStorage.removeItem('funki.seenHist'); } catch {}
   if (kind === 'ready') {
-    dev.prefs = { funki: { name: SIM.devName, host: SIM.host, port: '8883', user: SIM.user, pass: SIM.pass, pfx: SIM.pfx } };
+    dev.prefs = { funki: { name: SIM.devName, id: SIM.devId, host: SIM.host, port: 8883, user: SIM.user, pass: SIM.pass, pfx: SIM.pfx } };
     dev.wifiCreds = { ssid: SIM.ssid, pass: SIM.wpass };
-    try { localStorage.setItem('funki.settings', JSON.stringify({ server: { url: wsUrl(), user: SIM.user, pass: SIM.pass }, prefix: SIM.pfx, me: { name: 'Handy', color: '#ff5fa2', funki: '' }, contacts: [{ name: SIM.devName, id: SIM.devId, color: '#35c27e' }] })); } catch {}
-    $('#scNote').textContent = 'Funki „Küche“ ist im WLAN und am Server, die Website kennt ihn. Schick ihm etwas!';
+    publishCfg();
+    try { localStorage.setItem('funki.settings', JSON.stringify({ v: 2, ...FAM, me: { id: 'oma-opa', name: '' }, funkis: FUNKIS })); } catch {}
+    $('#scNote').textContent = 'Funki „Küche“ ist im WLAN und am Server. Das Handy gehört zu „Oma & Opa“. Schick der Küche etwas!';
   } else {
     dev.prefs = {}; dev.wifiCreds = null;
     try { localStorage.removeItem('funki.settings'); } catch {}
-    $('#scNote').textContent = 'Wie frisch geflasht: Funki öffnet „Funki-Setup“, die Website will eingerichtet werden. Die Daten stehen unten unter „Zugangsdaten“.';
+    $('#scNote').textContent = 'Wie frisch geflasht: Funki öffnet „Funki-Setup“ (dort den Funki-Code einfügen). Am Handy: unten „QR-Code scannen“.';
   }
   closePortal();
   $('#site').src = 'site/index.html?' + Date.now();
@@ -146,20 +156,16 @@ $('#scNew').onclick = () => scenario('new');
 
 // ---------- Zugangsdaten ----------
 function renderCreds() {
-  const rows = [['Heim-WLAN', SIM.ssid], ['WLAN-Passwort', SIM.wpass], ['Server (Website)', wsUrl()], ['Server (Funki)', SIM.host], ['Port (TLS)', '8883'],
-    ['Benutzer', SIM.user], ['Passwort', broker.cfg.pass], ['Familien-Kennung', SIM.pfx], ['Funki-Name', SIM.devName + ' → Adresse ' + SIM.devId]];
+  const rows = [['Heim-WLAN', SIM.ssid], ['WLAN-Passwort', SIM.wpass], ['Funki-Code (Küche)', funkiCode()], ['Server', SIM.host],
+    ['Benutzer', SIM.user], ['Passwort', broker.cfg.pass], ['Familien-Kennung', SIM.pfx]];
   $('#creds').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('') +
-    '<dd style="grid-column:1/-1;margin-top:8px"><button type="button" class="chip" id="fillSite">In die Website eintragen</button></dd>';
-  $('#fillSite').onclick = fillSite;
+    '<dd style="grid-column:1/-1;margin-top:8px"><button type="button" class="chip" id="fillSite">QR-Code von „Oma &amp; Opa“ scannen</button></dd>';
+  $('#fillSite').onclick = scanQr;
 }
-function fillSite() {
-  const d = $('#site').contentDocument;
-  if (!d?.querySelector('#sUrl')) return;
-  const set = (id, v) => { const el = d.querySelector(id); if (el) { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); } };
-  set('#sUrl', wsUrl()); set('#sUser', SIM.user); set('#sPass', broker.cfg.pass); set('#sPrefix', SIM.pfx);
-  if (!d.querySelector('#sName').value) set('#sName', 'Handy');
-  set('#cName', SIM.devName); set('#cId', SIM.devId);
-  d.querySelector('#vSetup')?.hidden && d.querySelector('#meWrap')?.click();
+// Handy scannt den QR-Code hinten am Funki: Website öffnet sich fertig eingerichtet
+function scanQr() {
+  if (!broker.retained.has(SIM.pfx + '/cfg')) publishCfg();   // die Familie wurde vorher schon eingerichtet
+  $('#site').src = 'site/index.html?' + Date.now() + '#' + qrFragment();
 }
 
 // ---------- Einrichtungsseite "Funki-Setup" auf dem Handy ----------
@@ -201,7 +207,7 @@ function renderPortal() {
     else if (a === 'exit') { dev.portalSubmit({ _wm_exit: 1 }); closePortal(); }
     else if (a === 'fill') {
       $('#pw_s').value = SIM.ssid; $('#pw_p').value = SIM.wpass;
-      const v = { name: SIM.devName, host: SIM.host, port: '8883', user: SIM.user, pass: broker.cfg.pass, pfx: SIM.pfx };
+      const v = { code: funkiCode() };
       for (const [k, x] of Object.entries(v)) { const i = el.querySelector(`input[data-id="${k}"]`); if (i) i.value = x; }
     }
   }));

@@ -13,17 +13,17 @@ export const LEGEND = [
   { anim: 'arrive', t: 'Post kommt gerade an', d: 'Ein Licht läuft von rechts herein.' },
   { anim: 'read', t: 'Gelesen', d: 'Das Licht zieht sich zur Mitte zusammen.' },
   { anim: 'send', t: 'Reaktion wird gesendet', d: 'Füllt sich von links. Grün = angekommen, rot = klappt gerade nicht (wird nachgeholt).' },
-  { hold: true, t: 'Taste lang halten', d: 'Füllt sich wie ein Balken. Voll = jetzt loslassen. Bei A+B rot: WLAN-Reset.' },
+  { hold: true, t: 'Taste lang halten', d: 'Füllt sich wie ein Balken. Voll = jetzt loslassen. Bei A+B rot: neues WLAN.' },
   { base: 'connect', t: 'Verbindet sich', d: 'Ein Licht wandert hin und her.' },
-  { base: 'setup', t: 'Einrichtung offen', d: 'Blaues Atmen. Am Handy mit „Funki-Setup“ verbinden.' },
+  { base: 'setup', t: 'Einrichtung offen', d: 'Blaues Atmen. Am Handy das WLAN „Funki-Setup“ wählen.' },
   { base: 'off', t: 'Schläft', d: 'Aus, wenn nichts Neues da ist.' },
 ];
 export const ERRORS = [
-  { code: 1, t: 'WLAN nicht erreichbar', d: 'Router an? WLAN-Passwort geändert? Sonst A+B 2 s halten und neu einrichten.' },
-  { code: 2, t: 'Server nicht erreichbar', d: 'Internet da? Server-Adresse und Port prüfen.' },
-  { code: 3, t: 'Server-Zugang falsch', d: 'Benutzername oder Passwort stimmen nicht. A+B 2 s halten und neu einrichten.' },
-  { code: 4, t: 'Server fehlt', d: 'Server-Daten wurden noch nicht eingetragen. A+B 2 s halten und einrichten.' },
-  { code: 5, t: 'Speicher defekt', d: 'Neu starten (Stecker ziehen). Hilft das nicht: neu flashen.' },
+  { code: 1, t: 'Kein WLAN', d: 'Router an? Neues WLAN-Passwort? Dann A+B 2 s halten und WLAN neu wählen.' },
+  { code: 2, t: 'Server nicht erreichbar', d: 'Internet da? Meist erledigt sich das von selbst.' },
+  { code: 3, t: 'Server-Zugang falsch', d: 'Funki-Code neu einfügen (fragt die Person, die die Familie eingerichtet hat).' },
+  { code: 4, t: 'Funki-Code fehlt', d: 'A+B 2 s halten, mit „Funki-Setup“ verbinden und den Funki-Code einfügen.' },
+  { code: 5, t: 'Speicher defekt', d: 'Stecker ziehen und wieder einstecken. Hilft das nicht: neu flashen.' },
 ];
 
 const breathe = (t, p, lo, hi) => { const s = (1 - Math.cos(t * 6.2832 / p)) / 2; return lo + (hi - lo) * s * s; };

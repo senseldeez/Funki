@@ -1,49 +1,65 @@
 // Funki – Sende-Website (statisch, läuft auf GitHub Pages)
-// Spricht über MQTT (WebSocket + TLS) mit dem Broker, genau wie die Geräte.
-// Im Repo stehen keine Namen und keine Zugangsdaten: Jede Person trägt Server, eigenen Namen und
-// die Adressen der Funkis auf ihrer eigenen Seite ein. Das bleibt nur in diesem Browser (localStorage).
+// Spricht über MQTT (WebSocket + TLS) mit dem Server, genau wie die Geräte.
+//
+// Einrichtung: Eine Person richtet einmal die Familie ein (Server, alle Funkis). Jeder Funki bekommt einen
+// QR-Code mit dem Funki-Link (link.js). Wer ihn scannt, ist sofort fertig eingerichtet. Die Liste der Funkis
+// (Namen, Farben) liegt als P/cfg auf dem Server, nicht im Repo und nicht im QR-Code.
 //
 // Topics (P = Familien-Kennung, <dev> = Funki-Adresse, z. B. "kueche"):
+//   P/cfg               retained: {v:1, funkis:[{id,name,color}]}       -> von "Familie einrichten"
 //   P/inbox/<dev>/<id>  retained: Kopfzeile (JSON) + "\n" + JPEG 240×240  -> Funki holt sie ab und löscht sie
 //   P/log/<dev>/<id>    retained: Eintrag für den Verlauf (mit Mini-Vorschau)
 //   P/evt/<dev>/<id>    retained, von Funki: angekommen / angesehen / gelesen / Reaktion
 //   P/status/<dev>      retained, von Funki: online, ungelesen, Empfang ...
 import CFG from './config.js';
 import { createFace, MOODS } from './face.js';
-import { encryptSecret, decryptSecret } from './crypto.js';
 import { createGlow, MOOD_ANIM, LEGEND, ERRORS } from './glow.js';
+import { devId, parseLink, makeLink, wsUrl, parseServerInput, defaultWsPort } from './link.js';
+import { makeQr, qrSvg, qrPng, qr3mf } from './qrprint.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MAX_JPEG = 24000;
 const COLORS = ['#35c27e', '#ff5fa2', '#4a9dff', '#ffb020', '#9b7bff', '#ff6b4a', '#1fc7c7', '#c45ad8'];
-
-// Gleiche Regel wie in der Firmware: "Küche oben" -> "kueche-oben"
-export function devId(name) {
-  return String(name).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-}
+const MOOD_ICON = { '': '·', joy: '😊', love: '❤️', laugh: '😂', miss: '🥺', party: '🎉', wink: '😉' };
 
 // ---------- Einstellungen (nur in diesem Browser) ----------
+// {v:2, server:{host,mport,wport,user,pass}, prefix, me:{id,name}, funkis:[{id,name,color}]}
 const KEY = 'funki.settings';
-const blank = () => ({ server: { url: '', user: '', pass: '' }, prefix: '', me: { name: '', color: COLORS[0], funki: '' }, contacts: [] });
-let SET = (() => { try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || 'null') || {}); } catch { return blank(); } })();
+const blank = () => ({ v: 2, server: { host: '', mport: 8883, wport: 0, user: '', pass: '' }, prefix: '', me: { id: '', name: '' }, funkis: [] });
+function loadSet() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { /* kaputt -> neu */ }
+  if (!s) return blank();
+  if (s.v !== 2) {   // alte Einrichtung (bis 12/2026): wss-URL + Empfängerliste übernehmen
+    const sv = parseServerInput(s.server && s.server.url) || { host: '' };
+    return { ...blank(), server: { host: sv.host, mport: 8883, wport: sv.wport, user: s.server?.user || '', pass: s.server?.pass || '' }, prefix: s.prefix || '',
+      me: { id: s.me?.funki || '', name: s.me?.name || '' }, funkis: (s.contacts || []).map((c) => ({ id: c.id, name: c.name, color: c.color })) };
+  }
+  return Object.assign(blank(), s);
+}
+let SET = loadSet();
 const saveSet = () => localStorage.setItem(KEY, JSON.stringify(SET));
-const ready = () => SET.server.url && SET.prefix && SET.me.name;
+const ready = () => !!(SET.server.host && SET.prefix);
 let P = SET.prefix;
-const contactById = (id) => SET.contacts.find((c) => c.id === id);
-const myColor = () => SET.me.color || COLORS[0];
-const randKey = () => 'funki-' + Array.from(crypto.getRandomValues(new Uint8Array(5)), (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 8);
+const funkiById = (id) => SET.funkis.find((c) => c.id === id);
+const myFunki = () => funkiById(SET.me.id);
+const myColor = () => (myFunki() || {}).color || '#ffb547';
+const myName = () => SET.me.name || (myFunki() || {}).name || 'Ich';
+const randKey = () => 'f' + Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => (b % 36).toString(36)).join('');
 
 // ---------- Kleinkram ----------
 let toastT = 0;
 function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms); }
 function pressGroup(el, attr, val) { for (const b of el.querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset[attr] === val); }
+const onBtn = (el, fn) => el.addEventListener('click', (e) => { const b = e.target.closest('button'); if (b && el.contains(b)) fn(b, e); });
+const initial = (n) => (String(n || '?').trim()[0] || '?').toUpperCase();
+const avatar = (f, cls = '') => `<span class="av ${cls}" style="--c:${esc(f.color)}">${esc(initial(f.name))}</span>`;
 const fmtTime = (ts) => {
   if (!ts) return '';
   const d = new Date(ts * 1000), now = new Date();
-  const same = d.toDateString() === now.toDateString();
-  return same ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === now.toDateString() ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleString('de-DE', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 };
 const ago = (ts) => {
   if (!ts) return '';
@@ -53,133 +69,310 @@ const ago = (ts) => {
   if (s < 86400) return `vor ${Math.round(s / 3600)} Std.`;
   return fmtTime(ts);
 };
+function download(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); }
+  catch { window.prompt('Kopieren:', text); }
+}
 
 // ---------- Logo-Funki ----------
 const logo = createFace($('#logo'));
 logo.start();
 
 // ---------- Ansichten ----------
+const APP_VIEWS = ['vSend', 'vHist', 'vDevs', 'vHelp'];
 function showView(id) {
   for (const v of document.querySelectorAll('.view')) v.hidden = v.id !== id;
-  const inApp = ['vSend', 'vHist', 'vDevs'].includes(id);
-  $('#nav').hidden = !inApp;
-  $('#meWrap').hidden = !inApp;
+  const inApp = APP_VIEWS.includes(id) || id === 'vMe';
+  $('#nav').hidden = !inApp || !ready();
+  $('#meBtn').hidden = !ready();
+  $('#conn').hidden = !ready();
+  document.body.dataset.view = id;
   pressGroup($('#nav'), 'v', id);
   if (id === 'vHist') { seenHist = Date.now() / 1000; renderHist(); }
   if (id === 'vDevs') renderDevs();
-  if (id === 'vSetup') fillSetup();
+  if (id === 'vHelp') helpTab(curHelp);
+  if (id === 'vMe') fillMe();
+  if (id === 'vHello') hello();
   window.scrollTo(0, 0);
 }
-$('#nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showView(b.dataset.v); });
-$('#meWrap').addEventListener('click', () => showView('vSetup'));
+onBtn($('#nav'), (b) => showView(b.dataset.v));
+$('#meBtn').addEventListener('click', () => showView('vMe'));
+$('#home').addEventListener('click', (e) => { e.preventDefault(); showView(ready() ? 'vSend' : 'vHello'); });
 
 function boot() {
-  const m = location.hash.match(/#import=([^&]+)/);
-  if (m) return askImport(decodeURIComponent(m[1]));
-  if (!ready()) return showView('vSetup');
+  // Der Funki-Link bleibt in der Adresszeile: iPhones übernehmen beim "Zum Home-Bildschirm" die aktuelle
+  // Adresse, und die installierte App hat dort einen eigenen Speicher. So ist auch sie sofort eingerichtet.
+  const link = parseLink(location.hash);
+  if (link) return joinWith(link);
+  if (!ready()) return showView('vHello');
   start();
 }
-function start() {
+function start(view) {
   P = SET.prefix;
-  $('#meName').textContent = SET.me.name;
-  $('#meDot').style.background = myColor();
+  renderMe();
   if (client) { client.end(true); client = null; logs.clear(); evts.clear(); status.clear(); }
   connect();
   initComposer();
   renderTo();
-  showView(SET.contacts.length ? 'vSend' : 'vSetup');
+  showView(view || 'vSend');
+}
+function renderMe() {
+  const f = myFunki() || { name: myName(), color: myColor() };
+  $('#meAv').outerHTML = `<span class="av" id="meAv" style="--c:${esc(f.color)}">${esc(initial(myName()))}</span>`;
 }
 
-// ---------- Einrichtung ----------
-let draftContacts = [];
-function fillSetup() {
-  $('#sUrl').value = SET.server.url; $('#sUser').value = SET.server.user; $('#sPass').value = SET.server.pass;
-  $('#sPrefix').value = SET.prefix || randKey();
-  $('#sName').value = SET.me.name;
-  $('#sFunki').value = SET.me.funki || '';
-  swatches($('#sColor'), COLORS, (v) => v === myColor(), 'c', 'Meine Farbe');
-  $('#sColor').dataset.v = myColor();
-  draftContacts = SET.contacts.map((c) => ({ ...c }));
-  renderContacts();
-  $('#setupErr').textContent = '';
-  $('#cancelSetup').hidden = !ready();
-}
-function renderContacts() {
-  $('#contacts').innerHTML = draftContacts.length ? draftContacts.map((c, i) => `<li class="dv"><span class="dot" style="background:${esc(c.color)}"></span><div><b>${esc(c.name)}</b><div class="meta">Adresse: ${esc(c.id)}</div></div><button class="del" type="button" data-rm="${i}">entfernen</button></li>`).join('') : '<li class="note">Noch kein Funki eingetragen.</li>';
-}
-$('#sColor').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $('#sColor').dataset.v = b.dataset.c; pressGroup($('#sColor'), 'c', b.dataset.c); });
-$('#contacts').addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (!b) return; draftContacts.splice(+b.dataset.rm, 1); renderContacts(); });
-$('#addContact').addEventListener('click', () => {
-  const name = $('#cName').value.trim(), id = devId($('#cId').value || name);
-  if (!name || !id) { toast('Name und Adresse des Funki eintragen.'); return; }
-  if (draftContacts.some((c) => c.id === id)) { toast('Diese Adresse ist schon eingetragen.'); return; }
-  draftContacts.push({ name, id, color: COLORS[draftContacts.length % COLORS.length] });
-  $('#cName').value = ''; $('#cId').value = ''; renderContacts(); $('#cName').focus();
+// ---------- Willkommen ----------
+let helloFace = null;
+function hello() { if (!helloFace) { helloFace = createFace($('#helloFace')); helloFace.start(); } }
+$('#pasteForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const l = parseLink($('#pasteIn').value);
+  if (!l) { toast('Das ist kein Funki-Code.'); return; }
+  const v = $('#pasteIn').value.trim();
+  history.replaceState(null, '', location.pathname + '#' + v.slice(v.indexOf('f=')));
+  joinWith(l);
 });
-$('#useTest').addEventListener('click', () => { $('#sUrl').value = CFG.testBroker; $('#sUser').value = ''; $('#sPass').value = ''; toast('Testserver eingetragen. Dort kann jeder mitlesen, nur zum Ausprobieren.', 4000); });
-$('#reroll').addEventListener('click', () => { $('#sPrefix').value = randKey(); });
-$('#cancelSetup').addEventListener('click', () => showView('vSend'));
-$('#forget').addEventListener('click', () => {
-  localStorage.removeItem(KEY); localStorage.removeItem('funki.seenHist');
-  if (client) { client.end(true); client = null; }
-  location.replace(location.pathname);
+$('#toAdmin').addEventListener('click', () => openAdmin(1));
+
+// QR-Code mit der Kamera lesen (für die installierte App, die keinen Link aus der Kamera-App bekommt)
+let scanStream = null;
+async function scan() {
+  try { scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); }
+  catch { toast('Kamera nicht erlaubt. Den QR-Code mit der Kamera-App scannen.', 4000); return; }
+  const v = $('#scanVideo'); v.srcObject = scanStream; $('#scanner').hidden = false; await v.play().catch(() => {});
+  let detect;
+  if ('BarcodeDetector' in window) { const bd = new BarcodeDetector({ formats: ['qr_code'] }); detect = async () => ((await bd.detect(v))[0] || {}).rawValue; }
+  else {
+    if (!window.jsQR) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'vendor/jsQR.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+    const c = document.createElement('canvas'), x = c.getContext('2d', { willReadFrequently: true });
+    detect = async () => { if (!v.videoWidth) return; const k = Math.min(1, 640 / v.videoWidth); c.width = v.videoWidth * k; c.height = v.videoHeight * k; x.drawImage(v, 0, 0, c.width, c.height); return (jsQR(x.getImageData(0, 0, c.width, c.height).data, c.width, c.height) || {}).data; };
+  }
+  while (scanStream) {
+    const t = await detect().catch(() => null);
+    const l = t && parseLink(t);
+    if (l) { stopScan(); history.replaceState(null, '', location.pathname + '#' + t.split('#')[1]); joinWith(l); return; }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+function stopScan() { if (scanStream) scanStream.getTracks().forEach((t) => t.stop()); scanStream = null; $('#scanner').hidden = true; }
+$('#scanBtn').addEventListener('click', scan);
+$('#scanClose').addEventListener('click', stopScan);
+if (!navigator.mediaDevices?.getUserMedia) $('#scanBtn').hidden = true;
+
+// QR-Code gescannt: übernehmen, verbinden, Familienliste vom Server holen
+async function joinWith(l) {
+  const same = SET.prefix === l.prefix && SET.server.host === l.server.host;
+  if (same && SET.joined === l.id && SET.server.pass === l.server.pass) return start('vSend');   // App neu geöffnet: nichts ändern
+  SET.joined = l.id;
+  SET.server = { ...l.server }; SET.prefix = l.prefix;
+  if (!same) { SET.funkis = []; SET.me = { id: l.id, name: '' }; }
+  else if (SET.me.id !== l.id) SET.me = { id: l.id, name: '' };
+  if (l.name && !funkiById(l.id)) SET.funkis.push({ id: l.id, name: l.name, color: COLORS[0] });
+  saveSet();
+  start('vSend');
+  cfgWaiter = (cfg) => { const f = funkiById(SET.me.id); toast(f ? `Hallo ${f.name}!` : 'Verbunden.'); };
+}
+let cfgWaiter = null;
+
+// ---------- Familie einrichten ----------
+let draft = null, adminStep = 1;
+function openAdmin(step) {
+  draft = { server: { ...SET.server }, prefix: SET.prefix || randKey(), funkis: SET.funkis.map((f) => ({ ...f })), me: SET.me.id };
+  $('#aHost').value = draft.server.host; $('#aUser').value = draft.server.user; $('#aPass').value = draft.server.pass;
+  $('#aMport').value = draft.server.mport && draft.server.mport !== 8883 ? draft.server.mport : '';
+  $('#aWport').value = draft.server.wport || '';
+  $('#aPrefix').value = draft.prefix;
+  $('#st1Err').textContent = $('#st2Err').textContent = '';
+  showView('vAdmin');
+  adminGo(ready() ? step : 1);
+}
+function adminGo(n) {
+  adminStep = n;
+  for (const i of [1, 2, 3]) $('#st' + i).hidden = i !== n;
+  for (const li of $('#steps').children) {
+    const k = +li.firstElementChild.dataset.step;
+    li.dataset.s = k < n ? 'done' : k === n ? 'now' : 'todo';
+    li.firstElementChild.disabled = k > n && !(k <= 3 && ready());
+  }
+  if (n === 2) renderFlist();
+  if (n === 3) renderQrs();
+  window.scrollTo(0, 0);
+}
+onBtn($('#steps'), (b) => adminGo(+b.dataset.step));
+$('#aHost').addEventListener('change', () => {
+  const s = parseServerInput($('#aHost').value);
+  if (s) { $('#aHost').value = s.host; if (s.wport) $('#aWport').value = s.wport; if (s.mport) $('#aMport').value = s.mport; }
+  $('#aWport').placeholder = defaultWsPort($('#aHost').value);
+});
+$('#useTest').addEventListener('click', () => {
+  const t = CFG.testBroker;
+  $('#aHost').value = t.host; $('#aUser').value = ''; $('#aPass').value = ''; $('#aMport').value = t.mport; $('#aWport').value = t.wport;
+  toast('Testserver: Jeder kann mitlesen. Nur zum Ausprobieren.', 4000);
 });
 
 function testConnection(server) {
   return new Promise((res) => {
-    const c = mqtt.connect(server.url, { username: server.user || undefined, password: server.pass || undefined, reconnectPeriod: 0, connectTimeout: 10000 });
-    const done = (ok, why) => { c.end(true); res({ ok, why }); };
-    c.on('connect', () => done(true));
-    c.on('error', (e) => done(false, e.message));
-    c.on('close', () => done(false, 'keine Verbindung'));
+    const c = mqtt.connect(wsUrl(server), { username: server.user || undefined, password: server.pass || undefined, reconnectPeriod: 0, connectTimeout: 10000 });
+    let done = false;
+    const end = (ok, why) => { if (done) return; done = true; res({ ok, why, c }); if (!ok) c.end(true); };
+    c.on('connect', () => end(true));
+    c.on('error', (e) => end(false, e.message));
+    c.on('close', () => end(false, 'keine Antwort'));
   });
 }
-$('#setupForm').addEventListener('submit', async (e) => {
+// vorhandene Familienliste vom Server lesen (falls schon einmal eingerichtet)
+function readCfg(c, prefix) {
+  return new Promise((res) => {
+    const t = setTimeout(() => res(null), 1500);
+    c.on('message', (topic, p) => { if (topic === prefix + '/cfg') { clearTimeout(t); try { res(JSON.parse(new TextDecoder().decode(p))); } catch { res(null); } } });
+    c.subscribe(prefix + '/cfg');
+  });
+}
+$('#st1').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const server = { url: $('#sUrl').value.trim(), user: $('#sUser').value.trim(), pass: $('#sPass').value };
-  const prefix = $('#sPrefix').value.trim().replace(/[#+\/\s]/g, '');
-  const name = $('#sName').value.trim();
-  if (!/^wss?:\/\//.test(server.url)) { $('#setupErr').textContent = 'Die Server-Adresse beginnt mit wss://'; return; }
-  if (!prefix) { $('#setupErr').textContent = 'Bitte eine Familien-Kennung eintragen.'; return; }
-  if (!name) { $('#setupErr').textContent = 'Wie heißt du?'; return; }
-  $('#setupErr').textContent = 'Teste die Verbindung …';
+  const host = (parseServerInput($('#aHost').value) || {}).host || '';
+  const server = { host, user: $('#aUser').value.trim(), pass: $('#aPass').value, mport: +$('#aMport').value || 8883, wport: +$('#aWport').value || 0 };
+  const prefix = ($('#aPrefix').value.trim() || draft.prefix).replace(/[#+\/\s~]/g, '');
+  const err = $('#st1Err');
+  if (!host || !host.includes('.')) { err.textContent = 'Adresse fehlt.'; return; }
+  err.textContent = ''; err.dataset.busy = '1';
+  const btn = e.submitter || $('#st1 .send'); btn.disabled = true; btn.textContent = 'Verbinde …';
   const t = await testConnection(server);
-  if (!t.ok) { $('#setupErr').textContent = 'Der Server antwortet nicht oder lehnt die Zugangsdaten ab (' + (t.why || '') + ').'; return; }
-  SET = { server, prefix, me: { name, color: $('#sColor').dataset.v || COLORS[0], funki: devId($('#sFunki').value) }, contacts: draftContacts };
-  saveSet();
-  $('#setupErr').textContent = '';
-  toast('Gespeichert.');
-  start();
+  btn.disabled = false; btn.textContent = 'Weiter'; delete err.dataset.busy;
+  if (!t.ok) { err.textContent = /auth|password|user/i.test(t.why || '') ? 'Benutzer oder Passwort stimmt nicht.' : 'Server antwortet nicht. Adresse prüfen.'; return; }
+  const cfg = await readCfg(t.c, prefix);
+  t.c.end(true);
+  draft.server = server; draft.prefix = prefix;
+  if (cfg && Array.isArray(cfg.funkis) && !draft.funkis.length) draft.funkis = cfg.funkis;
+  if (!draft.funkis.length) draft.funkis.push({ id: '', name: '', color: COLORS[0] });
+  adminGo(2);
 });
 
-// ---------- Einrichtung teilen (verschlüsselter Link) ----------
-$('#shareBtn').addEventListener('click', async () => {
-  const pw = $('#sharePw').value;
-  if (pw.length < 8) { toast('Bitte ein Passwort mit mindestens 8 Zeichen wählen.'); return; }
-  if (!ready()) { toast('Erst die Einrichtung speichern.'); return; }
-  const box = await encryptSecret({ server: SET.server, prefix: SET.prefix, contacts: SET.contacts }, pw);
-  const link = location.origin + location.pathname + '#import=' + encodeURIComponent(btoa(JSON.stringify(box)));
-  $('#shareOut').value = link; $('#shareOut').hidden = false; $('#shareOut').select();
-  try { await navigator.clipboard.writeText(link); toast('Link kopiert. Das Passwort sagst du getrennt dazu.', 4000); } catch { toast('Link markiert, bitte kopieren.'); }
-});
-let hello = null;
-function askImport(code) {
-  showView('vImport');
-  if (!hello) { hello = createFace($('#hello')); hello.start(); }
-  $('#importForm').onsubmit = async (e) => {
-    e.preventDefault();
-    try {
-      const data = await decryptSecret(JSON.parse(atob(code)), $('#importPw').value);
-      SET.server = data.server; SET.prefix = data.prefix;
-      for (const c of data.contacts || []) if (!contactById(c.id)) SET.contacts.push(c);
-      saveSet();
-      history.replaceState(null, '', location.pathname);
-      toast('Übernommen. Jetzt noch deinen Namen eintragen.', 4000);
-      showView('vSetup');
-    } catch { $('#importErr').textContent = 'Das Passwort passt nicht zu diesem Link.'; }
-  };
-  $('#importSkip').onclick = () => { history.replaceState(null, '', location.pathname); boot(); };
+function renderFlist() {
+  $('#flist').innerHTML = draft.funkis.map((f, i) => `<li>
+    <button type="button" class="sw big" data-col="${i}" style="background:${esc(f.color)}" aria-label="Farbe ändern"></button>
+    <input type="text" data-name="${i}" value="${esc(f.name)}" maxlength="18" placeholder="z. B. Oma &amp; Opa" aria-label="Name">
+    <button type="button" class="ib" data-rm="${i}" aria-label="Entfernen"><svg><use href="#i-trash"/></svg></button></li>`).join('');
 }
+$('#flist').addEventListener('input', (e) => { const i = e.target.dataset.name; if (i !== undefined) draft.funkis[+i].name = e.target.value; });
+onBtn($('#flist'), (b) => {
+  if (b.dataset.rm !== undefined) { draft.funkis.splice(+b.dataset.rm, 1); renderFlist(); return; }
+  if (b.dataset.col !== undefined) {
+    const f = draft.funkis[+b.dataset.col];
+    f.color = COLORS[(COLORS.indexOf(f.color) + 1) % COLORS.length];
+    b.style.background = f.color;
+  }
+});
+$('#addF').addEventListener('click', () => {
+  const used = new Set(draft.funkis.map((f) => f.color));
+  draft.funkis.push({ id: '', name: '', color: COLORS.find((c) => !used.has(c)) || COLORS[draft.funkis.length % COLORS.length] });
+  renderFlist();
+  $('#flist').lastElementChild.querySelector('input').focus();
+});
+$('#st2').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const list = draft.funkis.map((f) => ({ ...f, name: f.name.trim() })).filter((f) => f.name);
+  if (!list.length) { $('#st2Err').textContent = 'Mindestens einen Funki eintragen.'; return; }
+  // Adresse einmal aus dem Namen bilden und danach behalten (sie steht im gedruckten QR-Code)
+  const ids = new Set();
+  for (const f of list) {
+    let id = f.id || devId(f.name).slice(0, 16).replace(/-+$/, '') || 'funki';
+    if (!f.id) { const base = id; let k = 2; while (ids.has(id) || list.some((o) => o !== f && o.id === id)) id = `${base}-${k++}`; }
+    f.id = id; ids.add(id);
+  }
+  draft.funkis = list;
+  SET.server = draft.server; SET.prefix = draft.prefix; SET.funkis = list;
+  if (!funkiById(SET.me.id)) SET.me.id = '';
+  saveSet();
+  start('vAdmin');
+  try { await publishCfg(); } catch (er) { $('#st2Err').textContent = 'Speichern auf dem Server hat nicht geklappt: ' + er.message; return; }
+  adminGo(3);
+});
+async function publishCfg() {
+  await waitConnected();
+  await publish(`${P}/cfg`, JSON.stringify({ v: 1, funkis: SET.funkis, t: Math.floor(Date.now() / 1000) }), { qos: 1, retain: true });
+}
+function waitConnected(ms = 10000) {
+  return new Promise((res, rej) => {
+    if (client && client.connected) return res();
+    const t0 = Date.now(), iv = setInterval(() => {
+      if (client && client.connected) { clearInterval(iv); res(); }
+      else if (Date.now() - t0 > ms) { clearInterval(iv); rej(new Error('keine Verbindung')); }
+    }, 100);
+  });
+}
+
+function renderQrs() {
+  const sel = $('#aMine');
+  sel.innerHTML = '<option value="">Keinem</option>' + SET.funkis.map((f) => `<option value="${esc(f.id)}"${f.id === SET.me.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
+  const fam = { server: SET.server, prefix: SET.prefix };
+  $('#qrgrid').innerHTML = SET.funkis.map((f) => {
+    const qr = makeQr(makeLink(fam, f));
+    const mm = qr.module.toFixed(2).replace('.', ',');
+    return `<li class="qrc" data-id="${esc(f.id)}">
+      <div class="qrh">${avatar(f)}<b>${esc(f.name)}</b></div>
+      <div class="qrimg">${qrSvg(qr)}</div>
+      <div class="qrmeta${qr.module < 0.6 ? ' warn' : ''}" title="Modulgröße im Druck">${qr.n}×${qr.n} · ${mm} mm</div>
+      <div class="qra">
+        <button type="button" class="btn" data-act="code"><svg><use href="#i-copy"/></svg>Code fürs Gerät</button>
+        <button type="button" class="btn ghost" data-act="3mf"><svg><use href="#i-cube"/></svg>3MF</button>
+        <button type="button" class="btn ghost" data-act="png"><svg><use href="#i-img"/></svg>PNG</button>
+        <button type="button" class="btn ghost" data-act="share"><svg><use href="#i-share"/></svg>Link</button>
+      </div></li>`;
+  }).join('');
+}
+$('#aMine').addEventListener('change', (e) => { SET.me = { id: e.target.value, name: '' }; saveSet(); renderMe(); renderTo(); });
+onBtn($('#qrgrid'), async (b) => {
+  const f = funkiById(b.closest('[data-id]').dataset.id); if (!f) return;
+  const fam = { server: SET.server, prefix: SET.prefix };
+  const file = devId(f.name) || f.id;
+  if (b.dataset.act === 'code') return copy(makeLink(fam, f, true), 'Kopiert. Beim Einrichten des Funki ins Feld „Funki-Code“ einfügen.');
+  const qr = makeQr(makeLink(fam, f));
+  if (b.dataset.act === '3mf') download(qr3mf(qr, 'Funki QR ' + f.name), `QR_Schild_${file}.3mf`);
+  if (b.dataset.act === 'png') qrPng(qr).toBlob((bl) => download(bl, `QR_${file}.png`));
+  if (b.dataset.act === 'share') {
+    const url = makeLink(fam, f);
+    if (navigator.share) { try { await navigator.share({ title: 'Funki ' + f.name, url }); } catch { /* abgebrochen */ } }
+    else copy(url, 'Link kopiert.');
+  }
+});
+$('#adminDone').addEventListener('click', () => showView('vSend'));
+
+// ---------- Ich ----------
+function fillMe() {
+  $('#meFunki').innerHTML = '<option value="">Keiner</option>' + SET.funkis.map((f) => `<option value="${esc(f.id)}"${f.id === SET.me.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
+  $('#meName').value = SET.me.name; $('#meName').placeholder = (myFunki() || {}).name || 'Name';
+}
+$('#meFunki').addEventListener('change', () => { $('#meName').placeholder = (funkiById($('#meFunki').value) || {}).name || 'Name'; });
+$('#meSave').addEventListener('click', () => {
+  SET.me = { id: $('#meFunki').value, name: $('#meName').value.trim() };
+  saveSet(); renderMe(); renderTo(); glowLoop(); toast('Gespeichert.'); showView('vSend');
+});
+$('#meAdmin').addEventListener('click', () => openAdmin(1));
+
+// Als App installieren: Android/Chrome fragt selbst, iPhone/iPad nur über "Teilen"
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let installEvt = null;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; $('#meInstall').hidden = false; });
+addEventListener('appinstalled', () => { installEvt = null; $('#meInstall').hidden = true; });
+if (isIOS && !standalone()) $('#meInstall').hidden = false;
+$('#meInstall').addEventListener('click', async () => {
+  if (installEvt) { installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#meInstall').hidden = true; }
+  else toast('Unten auf Teilen ⬆️ tippen, dann „Zum Home-Bildschirm“.', 6000);
+});
+$('#meShare').addEventListener('click', () => openAdmin(3));
+$('#meForget').addEventListener('click', () => {
+  if (!confirm('Funki auf diesem Gerät abmelden?')) return;
+  localStorage.removeItem(KEY); localStorage.removeItem('funki.seenHist');
+  if (client) { client.end(true); client = null; }
+  history.replaceState(null, '', location.pathname);
+  location.reload();
+});
 
 // ---------- MQTT ----------
 let client = null;
@@ -188,22 +381,23 @@ const evts = new Map();     // key "<dev>/<id>" -> {st, t, re}
 const status = new Map();   // dev -> {on, ...}
 let seenHist = Number(localStorage.getItem('funki.seenHist') || 0);
 
-function setConn(s, text) { const c = $('#conn'); c.dataset.s = s; c.textContent = text; logo.setSignal(s === 'on' ? 0.35 : 0.1); }
+const CONN_TXT = { on: 'verbunden', wait: 'verbinde …', off: 'offline' };
+function setConn(s) { const c = $('#conn'); c.dataset.s = s; c.lastElementChild.textContent = CONN_TXT[s]; logo.setSignal(s === 'on' ? 0.35 : 0.1); }
 
 function connect() {
   if (client) return;
-  setConn('wait', 'verbinde …');
-  client = mqtt.connect(SET.server.url, {
+  setConn('wait');
+  client = mqtt.connect(wsUrl(SET.server), {
     username: SET.server.user || undefined, password: SET.server.pass || undefined,
-    clientId: 'web-' + (devId(SET.me.name) || 'x') + '-' + Math.random().toString(16).slice(2, 8),
+    clientId: 'web-' + (SET.me.id || 'x') + '-' + Math.random().toString(16).slice(2, 8),
     clean: true, reconnectPeriod: 3000, connectTimeout: 15000, protocolVersion: 4,
   });
   client.on('connect', () => {
-    setConn('on', 'verbunden');
-    client.subscribe([`${P}/log/+/+`, `${P}/evt/+/+`, `${P}/status/+`], { qos: 1 });
+    setConn('on');
+    client.subscribe([`${P}/cfg`, `${P}/log/+/+`, `${P}/evt/+/+`, `${P}/status/+`], { qos: 1 });
   });
-  client.on('reconnect', () => setConn('wait', 'verbinde …'));
-  client.on('close', () => setConn('off', 'offline'));
+  client.on('reconnect', () => setConn('wait'));
+  client.on('close', () => setConn('off'));
   client.on('error', (e) => { console.warn('MQTT', e); if (/auth|Not authorized/i.test(e.message)) toast('Der Server lehnt die Zugangsdaten ab.'); });
   client.on('message', (topic, payload) => {
     const rest = topic.slice(P.length + 1).split('/');
@@ -211,10 +405,16 @@ function connect() {
     const empty = payload.length === 0;
     let data = null;
     if (!empty) { try { data = JSON.parse(new TextDecoder().decode(payload)); } catch { return; } }
-    if (k === 'log') { empty ? logs.delete(dev + '/' + id) : logs.set(dev + '/' + id, { ...data, dev, id }); schedule(); }
+    if (k === 'cfg') { if (data && Array.isArray(data.funkis)) applyCfg(data); }
+    else if (k === 'log') { empty ? logs.delete(dev + '/' + id) : logs.set(dev + '/' + id, { ...data, dev, id }); schedule(); }
     else if (k === 'evt') { empty ? evts.delete(dev + '/' + id) : evts.set(dev + '/' + id, data); schedule(); }
     else if (k === 'status') { if (!empty) status.set(dev, data); schedule(); }
   });
+}
+function applyCfg(cfg) {
+  SET.funkis = cfg.funkis.filter((f) => f && f.id && f.name).map((f) => ({ id: String(f.id), name: String(f.name), color: f.color || COLORS[0] }));
+  saveSet(); renderMe(); glowLoop(); schedule();
+  if (cfgWaiter) { cfgWaiter(cfg); cfgWaiter = null; }
 }
 let rt = 0;
 function schedule() { cancelAnimationFrame(rt); rt = requestAnimationFrame(() => { renderHist(); renderDevs(); renderTo(); }); }
@@ -224,7 +424,7 @@ const publish = (topic, payload, opts) => new Promise((res, rej) => client.publi
 const W = 240;
 const FONTS = [
   { id: 'round', n: 'Rund', f: (s) => `800 ${s}px "Baloo 2", Nunito, sans-serif`, lh: 1.08 },
-  { id: 'hand', n: 'Handschrift', f: (s) => `700 ${s}px Caveat, cursive`, lh: 1.0 },
+  { id: 'hand', n: 'Hand', f: (s) => `700 ${s}px Caveat, cursive`, lh: 1.0 },
   { id: 'clear', n: 'Klar', f: (s) => `800 ${s}px Nunito, sans-serif`, lh: 1.15 },
   { id: 'pixel', n: 'Pixel', f: (s) => `400 ${s}px Silkscreen, monospace`, lh: 1.3 },
 ];
@@ -254,43 +454,48 @@ const pv = $('#pv'), px = pv.getContext('2d');
 let previewFace = null, faceShowing = false;
 
 function chips(el, items, isOn, attr) {
-  el.innerHTML = items.map(([v, label, extra]) => `<button type="button" class="chip" data-${attr}="${esc(v)}" aria-pressed="${isOn(v)}">${extra || ''}${esc(label)}</button>`).join('');
+  el.innerHTML = items.map(([v, label, extra]) => `<button type="button" class="chip" data-${attr}="${esc(v)}" aria-pressed="${isOn(v)}">${extra || ''}${label ? `<span>${esc(label)}</span>` : ''}</button>`).join('');
 }
 function swatches(el, items, isOn, attr, title) {
   el.innerHTML = items.map((v) => { const c = typeof v === 'string' ? v : v.bg || myColor(); const n = typeof v === 'string' ? v : v.n; const id = typeof v === 'string' ? v : v.id;
     return `<button type="button" class="sw" data-${attr}="${esc(id)}" aria-pressed="${isOn(id)}" aria-label="${esc(title || '')} ${esc(n)}" title="${esc(n)}" style="background:${c}"></button>`; }).join('');
 }
 
+// Empfänger: alle Funkis außer meinem eigenen (gibt es nur einen, darf man auch sich selbst schreiben)
+const recipients = () => SET.funkis.filter((f) => f.id !== SET.me.id || SET.funkis.length === 1);
 function renderTo() {
-  for (const v of [...S.to]) if (!contactById(v)) S.to.delete(v);
-  chips($('#to'), SET.contacts.map((m) => { const st = status.get(m.id); const on = st && st.on; return [m.id, m.name + (m.id === SET.me.funki ? ' (ich)' : ''), `<span class="dot" style="background:${esc(m.color)};${on ? '' : 'opacity:.35'}"></span>`]; }), (v) => S.to.has(v), 'to');
-  $('#toEmpty').hidden = SET.contacts.length > 0;
+  const list = recipients();
+  for (const v of [...S.to]) if (!list.some((f) => f.id === v)) S.to.delete(v);
+  if (list.length === 1) S.to.add(list[0].id);
+  $('#to').innerHTML = list.length ? list.map((f) => {
+    const st = status.get(f.id), on = st && st.on;
+    return `<button type="button" class="rcp" data-to="${esc(f.id)}" aria-pressed="${S.to.has(f.id)}">${avatar(f, on ? 'on' : '')}<span>${esc(f.name)}</span></button>`;
+  }).join('') : '<p class="muted">Noch keine Funkis.</p>';
 }
 
 let composerReady = false;
 function initComposer() {
   if (composerReady) return; composerReady = true;
-  renderTo();
   chips($('#fonts'), FONTS.map((f) => [f.id, f.n]), (v) => v === S.font, 'f');
   swatches($('#bgs'), BGS, (v) => v === S.bg, 'b', 'Hintergrund');
   swatches($('#pens'), PENS, (v) => v === S.pen, 'p', 'Farbe');
-  $('#sizes').innerHTML = SIZES.map((s) => `<button type="button" class="sw" data-s="${s}" aria-pressed="${s === S.size}" aria-label="Dicke ${s}" style="background:var(--card)"><span style="display:block;width:${s + 2}px;height:${s + 2}px;border-radius:50%;background:var(--ink)"></span></button>`).join('');
+  $('#sizes').innerHTML = SIZES.map((s) => `<button type="button" class="sw dot" data-s="${s}" aria-pressed="${s === S.size}" aria-label="Dicke ${s}"><span style="width:${s + 2}px;height:${s + 2}px"></span></button>`).join('');
   chips($('#dbgs'), DBGS, (v) => v === S.dbg, 'd');
   chips($('#stickers'), STICKERS.map((s) => [s, s]), (v) => v === S.sticker, 'st');
-  chips($('#moods'), Object.entries(MOODS).map(([k, n]) => [k, n]), (v) => v === S.mood, 'm');
+  $('#moods').innerHTML = Object.entries(MOODS).filter(([k]) => k).map(([k, n]) => `<button type="button" class="mood" data-m="${k}" aria-pressed="${k === S.mood}"><i>${MOOD_ICON[k]}</i><span>${esc(n)}</span></button>`).join('');
 
-  $('#to').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const v = b.dataset.to; S.to.has(v) ? S.to.delete(v) : S.to.add(v); b.setAttribute('aria-pressed', S.to.has(v)); });
-  $('#kind').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) setKind(b.dataset.k); });
+  onBtn($('#to'), (b) => { const v = b.dataset.to; S.to.has(v) ? S.to.delete(v) : S.to.add(v); b.setAttribute('aria-pressed', S.to.has(v)); });
+  onBtn($('#kind'), (b) => setKind(b.dataset.k));
   $('#tx').addEventListener('input', (e) => { S.text = e.target.value; draw(); });
-  $('#fonts').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.font = b.dataset.f; pressGroup($('#fonts'), 'f', S.font); draw(); });
-  $('#bgs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.bg = b.dataset.b; pressGroup($('#bgs'), 'b', S.bg); draw(); });
-  $('#align').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.align = b.dataset.a; pressGroup($('#align'), 'a', S.align); draw(); });
-  $('#tool').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.tool = b.dataset.t; pressGroup($('#tool'), 't', S.tool); $('#dtxt').hidden = S.tool !== 'text'; $('#stickers').hidden = S.tool !== 'sticker'; if (S.tool === 'text') $('#dtxt').focus(); });
-  $('#pens').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.pen = b.dataset.p; pressGroup($('#pens'), 'p', S.pen); });
-  $('#sizes').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.size = +b.dataset.s; pressGroup($('#sizes'), 's', String(S.size)); });
-  $('#dbgs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.d === 'photo' && !S.photo) { setKind('photo'); toast('Erst ein Foto auswählen.'); return; } S.dbg = b.dataset.d; pressGroup($('#dbgs'), 'd', S.dbg); draw(); });
-  $('#stickers').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.sticker = b.dataset.st; pressGroup($('#stickers'), 'st', S.sticker); });
-  $('#moods').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.mood = b.dataset.m; pressGroup($('#moods'), 'm', S.mood); playMood(); });
+  onBtn($('#fonts'), (b) => { S.font = b.dataset.f; pressGroup($('#fonts'), 'f', S.font); draw(); });
+  onBtn($('#bgs'), (b) => { S.bg = b.dataset.b; pressGroup($('#bgs'), 'b', S.bg); draw(); });
+  onBtn($('#align'), (b) => { S.align = b.dataset.a; pressGroup($('#align'), 'a', S.align); draw(); });
+  onBtn($('#tool'), (b) => { S.tool = b.dataset.t; pressGroup($('#tool'), 't', S.tool); $('#dtxt').hidden = S.tool !== 'text'; $('#stickers').hidden = S.tool !== 'sticker'; if (S.tool === 'text') $('#dtxt').focus(); });
+  onBtn($('#pens'), (b) => { S.pen = b.dataset.p; pressGroup($('#pens'), 'p', S.pen); });
+  onBtn($('#sizes'), (b) => { S.size = +b.dataset.s; pressGroup($('#sizes'), 's', String(S.size)); });
+  onBtn($('#dbgs'), (b) => { if (b.dataset.d === 'photo' && !S.photo) { setKind('photo'); return; } S.dbg = b.dataset.d; pressGroup($('#dbgs'), 'd', S.dbg); draw(); });
+  onBtn($('#stickers'), (b) => { S.sticker = b.dataset.st; pressGroup($('#stickers'), 'st', S.sticker); });
+  onBtn($('#moods'), (b) => { S.mood = S.mood === b.dataset.m ? '' : b.dataset.m; pressGroup($('#moods'), 'm', S.mood); if (S.mood) playMood(); });
   $('#undo').addEventListener('click', () => { const u = undo.pop(); if (u) { sx.clearRect(0, 0, W, W); sx.putImageData(u, 0, 0); draw(); } });
   $('#clr').addEventListener('click', () => { pushUndo(); sx.clearRect(0, 0, W, W); draw(); });
   $('#ph').addEventListener('change', loadPhoto);
@@ -308,6 +513,7 @@ function initComposer() {
 function setKind(k) {
   S.kind = k; pressGroup($('#kind'), 'k', k);
   $('#pText').hidden = k !== 'text'; $('#pDraw').hidden = k !== 'draw'; $('#pPhoto').hidden = k !== 'photo';
+  pv.dataset.kind = k;
   draw();
 }
 
@@ -335,7 +541,6 @@ function paintBg(ctx, id) {
 }
 // Text mit *Hervorhebung* so groß wie möglich in die Fläche setzen
 function layoutText(ctx, text, font, maxW, maxH) {
-  // Text in Stücke zerlegen: *so* = hervorgehoben; sp = Leerzeichen davor, br = neue Zeile
   const tokens = [];
   let sp = false;
   text.split(/(\*[^*\n]+\*)/).forEach((seg) => {
@@ -397,7 +602,8 @@ function paint(ctx) {
   if (S.kind === 'text') paintText(ctx);
   else if (S.kind === 'draw') { paintBg(ctx, S.dbg); ctx.drawImage(strokes, 0, 0); if (S.dbg === 'photo') paintCaption(ctx); }
   else {
-    if (S.photo) paintBg(ctx, 'photo'); else { ctx.fillStyle = '#1c2335'; ctx.fillRect(0, 0, W, W); ctx.fillStyle = '#ffe3b3'; ctx.font = '800 20px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Foto auswählen', W / 2, W / 2); ctx.textAlign = 'left'; }
+    if (S.photo) paintBg(ctx, 'photo');
+    else { ctx.fillStyle = '#1c2335'; ctx.fillRect(0, 0, W, W); ctx.strokeStyle = '#ffb547'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.strokeRect(40, 40, 160, 160); ctx.setLineDash([]); ctx.fillStyle = '#ffb547'; ctx.font = '800 64px Nunito, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('+', W / 2, W / 2 + 2); ctx.textAlign = 'left'; }
     ctx.drawImage(strokes, 0, 0); paintCaption(ctx);
   }
 }
@@ -411,11 +617,12 @@ function initPointer() {
   pv.addEventListener('pointerdown', (e) => {
     if (faceShowing) return;
     const p = pos(e);
+    if (S.kind === 'photo' && !S.photo) { $('#ph').click(); return; }
     if (S.kind === 'photo' && S.photo) { drag = { ...p, ox: S.ox, oy: S.oy }; pv.setPointerCapture(e.pointerId); return; }
     if (S.kind !== 'draw') return;
     pushUndo();
     if (S.tool === 'text') {
-      const t = $('#dtxt').value.trim(); if (!t) { toast('Erst oben Text eingeben.'); undo.pop(); return; }
+      const t = $('#dtxt').value.trim(); if (!t) { undo.pop(); $('#dtxt').focus(); return; }
       sx.font = `800 ${10 + S.size * 2}px "Baloo 2", Nunito, sans-serif`; sx.fillStyle = S.pen; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.fillText(t, p.x, p.y); draw(); return;
     }
     if (S.tool === 'sticker') { sx.font = `${20 + S.size * 3}px sans-serif`; sx.textAlign = 'center'; sx.textBaseline = 'middle'; sx.fillText(S.sticker, p.x, p.y); draw(); return; }
@@ -474,54 +681,58 @@ async function toJpeg(maxBytes) {
 }
 function thumb(canvas) { const t = document.createElement('canvas'); t.width = t.height = 64; t.getContext('2d').drawImage(canvas, 0, 0, 64, 64); return t.toDataURL('image/jpeg', 0.6); }
 
+function nudge(el) { el.classList.remove('nudge'); void el.offsetWidth; el.classList.add('nudge'); }
 async function send() {
-  if (!S.to.size) { toast('Wähle oben, wer die Nachricht bekommt.'); return; }
-  if (S.kind === 'text' && !S.text.trim()) { toast('Schreib erst etwas.'); $('#tx').focus(); return; }
-  if (S.kind === 'photo' && !S.photo) { toast('Wähle erst ein Foto aus.'); return; }
-  if (!client || !client.connected) { toast('Keine Verbindung zum Server. Gleich nochmal versuchen.'); return; }
-  const btn = $('#send'); btn.disabled = true; btn.textContent = 'Sende …';
+  if (!S.to.size) { nudge($('#to')); toast('An wen?'); return; }
+  if (S.kind === 'text' && !S.text.trim()) { $('#tx').focus(); nudge($('#tx')); return; }
+  if (S.kind === 'photo' && !S.photo) { $('#ph').click(); return; }
+  if (!client || !client.connected) { toast('Keine Verbindung. Gleich nochmal.'); return; }
+  const btn = $('#send'); btn.disabled = true; btn.lastElementChild.textContent = 'Sende …';
   pvGlow.play('send', myColor());
   try {
     const { bytes, canvas } = await toJpeg(MAX_JPEG);
-    const th = thumb(canvas), ts = Math.floor(Date.now() / 1000), col = myColor(), me = SET.me.name;
+    const th = thumb(canvas), ts = Math.floor(Date.now() / 1000), col = myColor(), me = myName();
     const preview = S.kind === 'text' ? S.text.trim().replace(/\*/g, '').slice(0, 60) : S.kind === 'photo' ? (S.cap || 'Foto') : 'Zeichnung';
     for (const dev of S.to) {
       const id = ts.toString(36) + Math.random().toString(36).slice(2, 6);
       const head = new TextEncoder().encode(JSON.stringify({ id, from: me, col, ts, mood: S.mood }) + '\n');
       const payload = new Uint8Array(head.length + bytes.length); payload.set(head); payload.set(bytes, head.length);
       await publish(`${P}/inbox/${dev}/${id}`, payload, { qos: 1, retain: true });
-      await publish(`${P}/log/${dev}/${id}`, JSON.stringify({ id, from: me, to: (contactById(dev) || {}).name || dev, col, ts, mood: S.mood, kind: S.kind, text: preview, size: bytes.length, thumb: th }), { qos: 1, retain: true });
+      await publish(`${P}/log/${dev}/${id}`, JSON.stringify({ id, from: me, fromId: SET.me.id, to: (funkiById(dev) || {}).name || dev, col, ts, mood: S.mood, kind: S.kind, text: preview, size: bytes.length, thumb: th }), { qos: 1, retain: true });
     }
-    const names = [...S.to].map((d) => (contactById(d) || {}).name || d).join(', ');
-    toast(`Unterwegs zu ${names} (${(bytes.length / 1024).toFixed(1).replace('.', ',')} KB)`);
-    $('#size').textContent = `zuletzt ${(bytes.length / 1024).toFixed(1).replace('.', ',')} KB`;
+    const names = [...S.to].map((d) => (funkiById(d) || {}).name || d).join(', ');
+    toast(`Unterwegs zu ${names}`);
     logo.play('post');
     pvGlow.sendResult(true);
   } catch (e) {
     pvGlow.sendResult(false);
-    console.error(e); toast('Senden hat nicht geklappt: ' + e.message, 5000);
-  } finally { btn.disabled = false; btn.textContent = 'Senden'; }
+    console.error(e); toast('Hat nicht geklappt: ' + e.message, 5000);
+  } finally { btn.disabled = false; btn.lastElementChild.textContent = 'Senden'; }
 }
 
 // ---------- Verlauf ----------
 const ST_TXT = { delivered: 'angekommen', seen: 'angesehen', read: 'gelesen' };
 const RE = { heart: '❤️', like: '👍', laugh: '😂', kiss: '😘' };
-let histFilter = 'all';
-$('#histFilter').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; histFilter = b.dataset.h; pressGroup($('#histFilter'), 'h', histFilter); renderHist(); });
+let histFilter = 'all', emptyFace = null;
+onBtn($('#histFilter'), (b) => { histFilter = b.dataset.h; pressGroup($('#histFilter'), 'h', histFilter); renderHist(); });
+const fromMe = (x) => (x.fromId ? x.fromId === SET.me.id : x.from === myName());
 function renderHist() {
-  const me = SET.me.name, meId = SET.me.funki;
+  const meId = SET.me.id;
   let items = [...logs.values()].sort((a, b) => b.ts - a.ts);
-  if (histFilter === 'mine') items = items.filter((x) => x.from === me);
+  if (histFilter === 'mine') items = items.filter(fromMe);
   if (histFilter === 'me') items = meId ? items.filter((x) => x.dev === meId) : [];
   items = items.slice(0, 80);
   $('#histEmpty').hidden = items.length > 0;
+  if (!items.length && !$('#vHist').hidden && !emptyFace) { emptyFace = createFace($('#emptyFace')); emptyFace.start(); }
   $('#hist').innerHTML = items.map((x) => {
     const ev = evts.get(x.dev + '/' + x.id) || {};
-    const st = ev.st ? `<span class="st" data-s="${esc(ev.st)}">${ST_TXT[ev.st] || esc(ev.st)}${ev.t ? ' · ' + esc(fmtTime(ev.t)) : ''}</span>` : '<span class="st">unterwegs</span>';
-    const del = x.from === me ? `<button class="del" type="button" data-del="${esc(x.dev + '/' + x.id)}">löschen</button>` : '';
-    return `<li class="hi"><img src="${esc(x.thumb || '')}" alt=""><div><b><span style="color:${esc(x.col)}">●</span> ${esc(x.from)} → ${esc(x.to)}</b><div class="txt">${esc(x.text)}</div><div class="meta">${esc(fmtTime(x.ts))}${x.mood ? ' · ' + esc(MOODS[x.mood] || '') : ''}</div>${st} ${del}</div><span class="re" aria-label="Reaktion">${RE[ev.re] || ''}</span></li>`;
+    const st = `<span class="st" data-s="${esc(ev.st || 'way')}">${ev.st ? (ST_TXT[ev.st] || esc(ev.st)) : 'unterwegs'}</span>`;
+    const del = fromMe(x) ? `<button class="ib sm" type="button" data-del="${esc(x.dev + '/' + x.id)}" aria-label="Löschen"><svg><use href="#i-trash"/></svg></button>` : '';
+    return `<li class="hi"><div class="th"><img src="${esc(x.thumb || '')}" alt="">${ev.re ? `<span class="re">${RE[ev.re] || ''}</span>` : ''}</div>
+      <div class="hb"><div class="who"><i style="background:${esc(x.col)}"></i><b>${esc(x.from)}</b><span>→ ${esc(x.to)}</span></div>
+      <div class="txt">${esc(x.text)}</div><div class="meta">${esc(fmtTime(x.ts))} ${st}</div></div>${del}</li>`;
   }).join('');
-  const fresh = [...evts.entries()].filter(([k, e]) => e.re && e.t > seenHist && (logs.get(k) || {}).from === me).length;
+  const fresh = [...evts.entries()].filter(([k, e]) => e.re && e.t > seenHist && fromMe(logs.get(k) || {})).length;
   const hb = $('#hb'); hb.hidden = !fresh || !$('#vHist').hidden; hb.textContent = fresh;
   if (!$('#vHist').hidden) localStorage.setItem('funki.seenHist', String(Math.floor(seenHist)));
 }
@@ -534,34 +745,42 @@ $('#hist').addEventListener('click', async (e) => {
   logs.delete(key); evts.delete(key); renderHist(); toast('Gelöscht.');
 });
 
-// ---------- Geräte ----------
+// ---------- Funkis ----------
 function renderDevs() {
-  $('#devs').innerHTML = SET.contacts.map((m) => {
-    const st = status.get(m.id);
-    const on = st && st.on;
-    const meta = !st ? 'noch nie verbunden' : on
-      ? `${st.unread ? st.unread + ' ungelesen · ' : ''}${st.n ?? 0} gespeichert · Empfang ${Math.max(0, Math.min(100, 2 * (st.rssi + 100)))} %`
-      : 'zuletzt ' + ago(st.t);
-    const err = st && st.on && st.err ? ` · Fehler E${st.err}` : '';
-    return `<li class="dv"><span class="dot" style="background:${esc(m.color)}"></span><div><b>${esc(m.name)}</b><div class="meta">Adresse ${esc(m.id)} · ${esc(meta)}${esc(err)}${st && st.v ? ' · v' + esc(st.v) : ''}</div></div><span class="${on ? 'on' : 'off'}">${on ? 'online' : 'offline'}</span></li>`;
-  }).join('');
+  $('#devs').innerHTML = SET.funkis.map((m) => {
+    const st = status.get(m.id), on = st && st.on;
+    const err = on && st.err ? ERRORS.find((x) => x.code === st.err) : null;
+    const q = on ? Math.max(0, Math.min(100, 2 * (st.rssi + 100))) : 0;
+    const bars = [25, 50, 75].map((t) => `<i${q > t ? ' class="on"' : ''}></i>`).join('');
+    const line = !st ? 'noch nie online' : on ? (st.unread ? `${st.unread} ungelesen` : 'alles gelesen') : 'zuletzt ' + ago(st.t);
+    return `<li class="dv${on ? ' online' : ''}">${avatar(m, on ? 'on' : '')}
+      <div class="dvb"><b>${esc(m.name)}${m.id === SET.me.id ? ' <small>ich</small>' : ''}</b><span>${esc(line)}</span>${err ? `<span class="bad">E${err.code} · ${esc(err.t)}</span>` : ''}</div>
+      ${on ? `<span class="wifi" title="Empfang ${q} %">${bars}</span>` : '<span class="offl">offline</span>'}</li>`;
+  }).join('') || '<li class="muted">Noch keine Funkis.</li>';
 }
 
-// ---------- Legende der Glowbar ----------
+// ---------- Hilfe ----------
+let curHelp = 'keys', legendGlows = null, legendTimer = 0;
+onBtn($('#helpTabs'), (b) => helpTab(b.dataset.h));
+function helpTab(h) {
+  curHelp = h; pressGroup($('#helpTabs'), 'h', h);
+  $('#hKeys').hidden = h !== 'keys'; $('#hGlow').hidden = h !== 'glow'; $('#hFix').hidden = h !== 'fix';
+  legend(h === 'glow' && !$('#vHelp').hidden);
+}
 function legendItem(x, glows) {
   const li = document.createElement('li');
-  li.innerHTML = `<div class="glow mini">${'<i></i>'.repeat(8)}</div><div><b>${esc(x.t)}</b><div class="meta">${esc(x.d)}</div></div>`;
-  const g = createGlow([...li.querySelectorAll('i')]);
-  glows.push({ g, x });
+  li.innerHTML = `<div class="glow mini">${'<i></i>'.repeat(8)}</div><div><b>${esc(x.t)}</b><span>${esc(x.d)}</span></div>`;
+  glows.push({ g: createGlow([...li.querySelectorAll('i')]), x });
   return li;
 }
-(() => {
-  const glows = [];
-  for (const x of LEGEND) $('#legend').append(legendItem(x, glows));
-  for (const x of ERRORS) $('#errLegend').append(legendItem({ ...x, t: `E${x.code} · ${x.t}` }, glows));
-  let timer = 0;
+function legend(on) {
+  if (!legendGlows) {
+    legendGlows = [];
+    for (const x of LEGEND) $('#legend').append(legendItem(x, legendGlows));
+    for (const x of ERRORS) $('#errLegend').append(legendItem({ ...x, t: `E${x.code} · ${x.t}` }, legendGlows));
+  }
   const run = () => {   // Ereignisse wiederholen, damit man sie sieht
-    for (const { g, x } of glows) {
+    for (const { g, x } of legendGlows) {
       if (x.code) g.setBase('error', [], x.code);
       else if (x.base) g.setBase(x.base, x.base === 'unread' ? ['#ff5fa2', '#4a9dff'] : []);
       else g.setBase('idle');
@@ -570,12 +789,11 @@ function legendItem(x, glows) {
       if (x.hold) { let p = 0; const iv = setInterval(() => { p += 0.04; g.hold(p > 1 ? 0 : p); if (p > 1.3) clearInterval(iv); }, 40); }
     }
   };
-  $('#legend').closest('details').addEventListener('toggle', (e) => {
-    const open = e.target.open;
-    for (const { g } of glows) open ? g.start() : g.stop();
-    clearInterval(timer);
-    if (open) { run(); timer = setInterval(run, 4500); }
-  });
-})();
+  for (const { g } of legendGlows) on ? g.start() : g.stop();
+  clearInterval(legendTimer);
+  if (on) { run(); legendTimer = setInterval(run, 4500); }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) legend(false); else if (!$('#vHelp').hidden && curHelp === 'glow') legend(true); });
 
+if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 boot();

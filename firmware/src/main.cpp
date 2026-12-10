@@ -4,7 +4,7 @@
 // Bedienung:
 //   A kurz  aufwecken / Nachricht öffnen / weiter       A lang  Archiv (A älter, B neuer, A lang zurück)
 //   B kurz  gelesen                                      B lang  Reaktion senden (A wählt, B schickt)
-//   A+B kurz  Status                                     A+B 2 s WLAN vergessen und neu einrichten
+//   A+B kurz  Status                                     A+B 2 s WLAN vergessen und neu waehlen
 #include <ArduinoJson.h>
 #include <driver/gpio.h>
 #include "config.h"
@@ -240,7 +240,9 @@ static void drawSetup() {
   tft.drawString("WLAN einrichten", 12, 10);
   tft.drawFastHLine(12, 40, 216, c565(0x8a6230));
   tft.setFont(&fonts::FreeSans9pt7b);
-  const char* lines[] = {"1. Am Handy das WLAN", "   \"Funki-Setup\" waehlen.", "2. Die Seite oeffnet sich", "   von selbst (sonst", "   192.168.4.1 aufrufen).", "3. WLAN, Funki-Name und", "   Server-Daten eintragen.", "4. Speichern. Fertig!"};
+  const bool ready = net::serverHost()[0] && net::prefix()[0];
+  const char* lines[] = {"1. Am Handy das WLAN", "   \"Funki-Setup\" waehlen.", "2. Die Seite oeffnet sich", "   von selbst (sonst", "   192.168.4.1 aufrufen).",
+                         ready ? "3. Dein WLAN waehlen," : "3. WLAN waehlen und", ready ? "   Passwort eingeben." : "   Funki-Code einfuegen.", "4. Speichern. Fertig!"};
   int y = 52;
   for (auto s : lines) {
     tft.setTextColor(s[0] == ' ' ? c565(0xc9d2ff) : c565(COL_CREAM));
@@ -256,7 +258,7 @@ static void drawResetBar(float p) {
   tft.setFont(&fonts::FreeSansBold9pt7b);
   tft.setTextColor(c565(0xff7f73));
   tft.setTextDatum(top_center);
-  tft.drawString("WLAN-Reset: halten...", 120, 184);
+  tft.drawString("Neues WLAN: halten...", 120, 184);
   tft.drawRoundRect(20, 210, 200, 14, 7, c565(0xff7f73));
   tft.fillRoundRect(22, 212, (int)(196 * p), 10, 5, c565(0xff7f73));
   tft.endWrite();

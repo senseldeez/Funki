@@ -14,12 +14,12 @@ const N = new THREE.Vector3(0, -Math.sin(48.2 * Math.PI / 180), Math.cos(48.2 * 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UI = [
   // key, Name, Kategorie, Explosion (Basis + Zusatz), Info
-  ['haube', 'Haube (dunkelgrün)', 'druck', [V(0, 0, 45)], 'Oberteil, kopfüber gedruckt. Trägt Frontplatte mit Display, Glowbar-Diffusor mit Stick und die Taster-Platine. Wird von unten mit 4 × M2,5 × 8 ans Chassis geschraubt.'],
+  ['haube', 'Haube (dunkelgrün)', 'druck', [V(0, 0, 45)], 'Oberteil, kopfüber gedruckt. Trägt Frontplatte mit Display, Glowbar-Diffusor mit Stick und die Taster-Platine. Wird von unten mit 4 × M2 × 8 ans Chassis geschraubt.'],
   ['chassis', 'Chassis: Boden + Rückwand (grau)', 'druck', [V(0, 0, 0)], 'Unterteil mit Rückwand in einem Stück. Hier liegen XIAO, Antenne und das LED-Platinchen. Die Rückwand gleitet in die Nut der Haube.'],
   ['front', 'Frontplatte mit Einlagen', 'druck', [V(0, 0, 45), N.clone().multiplyScalar(30)], 'Frontplatte (schwarz) mit Einlagen „funki bot“ (orange) und „fk-1“ (weiß), Gitter C4 mit oranger Hinterlegung. Bündig in der Vertiefung der Schräge, 4 × M2 × 8 Senkkopf.'],
   ['diffusor', 'Diffusor (Translucent PETG)', 'druck', [V(0, 0, 45), V(0, -30, 0)], 'Streut das Licht der 8 LEDs zur Glowbar. Der Stick ist mit 2 Schrauben daran befestigt; beides wird von unten in die Schienen der Haube geschoben.'],
   ['tasten', 'Tastenkappen A (orange) + B (weiß)', 'druck', [V(0, 0, 45), V(0, 0, 16)], 'Werden von innen durch den Deckel gesteckt und drücken auf die Stößel der Taster.'],
-  ['klemme', 'XIAO-Klemme (schwarz)', 'druck', [V(0, 0, 18)], 'Hält den XIAO ohne Kleber: Nase vor der USB-Buchse, 2 × M2 × 6.'],
+  ['klemme', 'XIAO-Klemme (schwarz)', 'druck', [V(0, 0, 18)], 'Hält den XIAO ohne Kleber: Nase vor der USB-Buchse, 2 × M2 × 5.'],
   ['qr', 'QR-Schild hinten (grau + orange)', 'druck', [V(0, 18, 0)], 'Wird von hinten in die Tasche der Rückwand gedrückt. Führt zur Funki-Website.'],
   ['display', 'Display 1,3" ST7789 + Stecker', 'kauf', [V(0, 0, 45), N.clone().multiplyScalar(15)], 'Waveshare 1,3" IPS 240 × 240. Hinten der 8-polige PH2.0-Stecker mit dem Display-Kabel (auf 14 cm gekürzt).'],
   ['stick', 'NeoPixel-Stick 8 × WS2812', 'kauf', [V(0, 0, 45), V(0, -16, 0)], 'Die Glowbar. Wird links am Eingang (DIN) angelötet: 5V, DIN, GND.'],
@@ -28,7 +28,7 @@ const UI = [
   ['taster', 'Taster A + B auf Taster-Platine', 'kauf', [V(0, 0, 45), V(0, 0, -12)], 'Zwei 6 × 6-mm-Taster auf einem Lochraster-Streifen 21 × 4, hängt an 2 Domen unter dem Deckel.'],
   ['ledboard', 'LED-Platinchen (Diode, 330 Ω, Elko)', 'kauf', [V(0, 0, 12)], 'Lochraster 8 × 6 im Chassis: Diode 1N4001 (B2→B6, Ring bei B6), Widerstand 330 Ω (D2–D6), Elko 100 µF (+ E7, – F7).'],
   ['usb', 'USB-C-Stecker (Platzbedarf)', 'kauf', [V(0, 26, 0)], 'Nur zum Prüfen, ob ein dicker Stecker durch die Rückwand passt.'],
-  ['schrauben', 'Schrauben + Einschmelzmuttern', 'norm', null, 'Ruthex-Einschmelzmuttern M2 und M2,5, Senkkopf- und Flachkopfschrauben.'],
+  ['schrauben', 'Schrauben + Einschmelzmuttern', 'norm', null, 'Ruthex-Einschmelzmuttern M2 × 4, Senkkopf- und Flachkopfschrauben, alles M2.'],
   ['kabel', 'Kabel (Litze rot/schwarz/gelb + Display-Kabel)', 'wire', null, 'Nach Bauanleitung Etappe 3. Klick auf ein Kabel zeigt Start, Ziel und geplante Länge.'],
 ];
 const UIMAP = Object.fromEntries(UI.map((u) => [u[0], u]));

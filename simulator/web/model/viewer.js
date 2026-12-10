@@ -26,7 +26,7 @@ const UI = [
   ['xiao', 'XIAO ESP32-C3', 'kauf', [V(0, 0, 8)], 'Das Gehirn. Alle Kabel werden direkt auf seine Pads gelötet (11 Lötstellen).'],
   ['antenne', 'WLAN-Antenne (FPC)', 'kauf', [V(0, 8, 0)], 'Klebt innen an der Rückwand. Das Kabel läuft im Bogen zur U.FL-Buchse vorne auf dem XIAO (Stecker nur aufdrücken, er klickt).'],
   ['taster', 'Taster A + B auf Taster-Platine', 'kauf', [V(0, 0, 45), V(0, 0, -12)], 'Zwei 6 × 6-mm-Taster auf einem Lochraster-Streifen 21 × 4, hängt an 2 Domen unter dem Deckel.'],
-  ['ledboard', 'LED-Platinchen (Diode, 330 Ω, Elko)', 'kauf', [V(0, 0, 12)], 'Lochraster 8 × 6 im Chassis: Diode 1N4001 (B2→B6, Ring bei B6), Widerstand 330 Ω (D2–D6), Elko 100 µF (+ E7, – F7).'],
+  ['ledboard', 'LED-Platinchen (Diode, 330 Ω, Elko)', 'kauf', [V(0, 0, 12)], 'Lochraster 8 × 6 im Chassis: Widerstand 330 Ω (B2–B6), Diode 1N4001 (D2→D6, Ring bei D6), Elko 100 µF (+ E7, – F7).'],
   ['usb', 'USB-C-Stecker (Platzbedarf)', 'kauf', [V(0, 26, 0)], 'Nur zum Prüfen, ob ein dicker Stecker durch die Rückwand passt.'],
   ['schrauben', 'Schrauben + Einschmelzmuttern', 'norm', null, 'Ruthex-Einschmelzmuttern M2 × 4 und nur Zylinderkopfschrauben M2 (DIN 912) aus einem Sortiment: M2 × 8, × 6, × 5.'],
   ['kabel', 'Kabel (Litze rot/schwarz/gelb + Display-Kabel)', 'wire', null, 'Nach Bauanleitung Etappe 3. Klick auf ein Kabel zeigt Start, Ziel und geplante Länge.'],
@@ -180,8 +180,8 @@ function placeLedBoardParts() {
   const hole = (col, row) => V(10 + 1.27 + (col - 1) * 2.54, 18 + 1.27 + 'ABCDEF'.indexOf(row) * 2.54, 9);
   for (const m of byKey.ledboard || []) {
     const g = m.userData.part.group;
-    if (g === 'Diode_1N4001') { const c = hole(2, 'B').add(hole(6, 'B')).multiplyScalar(0.5); m.position.add(V(c.x - 17.08, c.y - 23.0, 0)); }
-    if (g === 'Widerstand_330R') { const c = hole(2, 'D').add(hole(6, 'D')).multiplyScalar(0.5); m.position.add(V(c.x - 17.08, c.y - 27.0, 0)); }
+    if (g === 'Diode_1N4001') { const c = hole(2, 'D').add(hole(6, 'D')).multiplyScalar(0.5); m.position.add(V(c.x - 17.08, c.y - 23.0, 0)); }
+    if (g === 'Widerstand_330R') { const c = hole(2, 'B').add(hole(6, 'B')).multiplyScalar(0.5); m.position.add(V(c.x - 17.08, c.y - 27.0, 0)); }
     if (g === 'Elko_100uF') {   // um 90° drehen: Minus (Streifen) nach hinten zu F7
       const c = hole(7, 'E').add(hole(7, 'F')).multiplyScalar(0.5);
       m.geometry.translate(-26.5, -29.0, 0); m.geometry.rotateZ(-Math.PI / 2); m.geometry.translate(c.x, c.y, 0); m.geometry.computeBoundingSphere();

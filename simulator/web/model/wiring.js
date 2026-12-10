@@ -24,21 +24,21 @@ const STICK = { GND: [10, 9.74, 16.46], DIN: [10, 9.74, 13.92], '5V': [10, 9.74,
 
 // Brücken unten (Lötseite) und Lötpunkte
 const LED_BRUECKEN = [
-  { p: ['B2', 'B1'], t: 'Diodenbein (Anode) nach B1 gebogen' },
-  { p: ['B6', 'B7'], t: 'Diodenbein (Kathode, Ring) nach B7' },
-  { p: ['E7', 'D7', 'C7', 'B7'], t: 'Elko-Plus E7 über D7, C7 bis B7' },
-  { p: ['C7', 'C8'], t: 'Brücke C7–C8 (5V zum Stick)' },
-  { p: ['D2', 'D1'], t: 'Widerstandsbein D2 nach D1' },
-  { p: ['D6', 'C6', 'C5'], t: 'Widerstandsbein D6 über C6 nach C5' },
-  { p: ['F7', 'F6', 'F5', 'F4', 'F3'], t: 'Elko-Minus F7 bis F3 (GND-Bahn)' },
+  // Drei gerade Straßen ohne Ecken: vorne Gelb (B/A), Mitte Rot (D), hinten Schwarz (F). Jede Brücke ist ein umgelegtes Bauteilbein.
+  { p: ['B2', 'B1'], t: 'Widerstandsbein B2 nach B1 (Daten vom XIAO)' },
+  { p: ['B6', 'A6'], t: 'Widerstandsbein B6 nach A6 (DIN zum Stick)' },
+  { p: ['D2', 'D1'], t: 'Diodenbein (Anode) D2 nach D1 (5V vom XIAO)' },
+  { p: ['D6', 'D7', 'D8'], t: 'Diodenbein (Kathode, Ring) D6 gerade bis D8 (5V zum Stick)' },
+  { p: ['E7', 'D7'], t: 'Elko-Plus E7 nach D7' },
+  { p: ['F7', 'F6', 'F5', 'F4', 'F3'], t: 'Elko-Minus F7 gerade bis F3 (GND-Bahn)' },
 ];
 const TAS_BEINE = ['A6', 'A8', 'D6', 'D8', 'A14', 'A16', 'D14', 'D16'];
 const TAS_BRUECKE = ['D8', 'D9', 'D10', 'D11', 'D12', 'D13', 'D14'];
 
 export const BOARD_INFO = {
-  ledboard: `<table class="m3t"><tr><th>Oben</th><td>Diode B2→B6 (Ring bei B6) · 330 Ω D2–D6 · Elko + E7 / – F7</td></tr>
+  ledboard: `<table class="m3t"><tr><th>Oben</th><td>330 Ω B2–B6 · Diode D2→D6 (Ring bei D6) · Elko + E7 / – F7</td></tr>
 <tr><th>Unten (Zinn)</th><td>${LED_BRUECKEN.map((b) => b.p.join('→')).join(' · ')}</td></tr>
-<tr><th>Kabel</th><td><span class="sw-r"></span>B1 ← XIAO 5V · <span class="sw-y"></span>D1 ← XIAO D7 · <span class="sw-k"></span>F3 ← XIAO GND<br><span class="sw-r"></span>C8 → Stick 5V · <span class="sw-y"></span>C5 → Stick DIN · <span class="sw-k"></span>F4 → Stick GND · <span class="sw-k"></span>F5 → Tasten-GND</td></tr></table>
+<tr><th>Kabel</th><td><span class="sw-y"></span>B1 ← XIAO D7 · <span class="sw-r"></span>D1 ← XIAO 5V · <span class="sw-k"></span>F3 ← XIAO GND<br><span class="sw-y"></span>A6 → Stick DIN · <span class="sw-r"></span>D8 → Stick 5V · <span class="sw-k"></span>F4 → Stick GND · <span class="sw-k"></span>F5 → Tasten-GND</td></tr></table>
 <p class="note">Kameraknopf „Platinchen unten“ zeigt die Lötseite mit den Zinnbahnen.</p>`,
   taster: `<table class="m3t"><tr><th>Taste A</th><td>Beine A6, A8, D6, D8</td></tr><tr><th>Taste B</th><td>Beine A14, A16, D14, D16</td></tr>
 <tr><th>Unten</th><td>Brücke D8 → D14 (abgeknipstes Bein)</td></tr>
@@ -127,7 +127,7 @@ export function buildWiring(THREE, meta, byKey, clip) {
     b.group.add(im);
   }
   for (const br of LED_BRUECKEN) bridge(ledB, led, br.p);
-  blobs(ledB, led, [...new Set(LED_BRUECKEN.flatMap((b) => b.p).concat(['B1', 'D1', 'F3', 'C8', 'C5', 'F4', 'F5']))]);
+  blobs(ledB, led, [...new Set(LED_BRUECKEN.flatMap((b) => b.p).concat(['B1', 'D1', 'F3', 'D8', 'A6', 'F4', 'F5']))]);
   bridge(tasB, tas, ['D8', 'D14']);
   for (const n of TAS_BEINE) {
     const [x, y] = tas(n), leg = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.35, 3.2), zinn());
@@ -173,17 +173,17 @@ export function buildWiring(THREE, meta, byKey, clip) {
 
   const W = [
     // XIAO → LED-Platinchen (je 10 cm)
-    { title: 'Rot: 5V vom XIAO zum Platinchen', from: 'XIAO 5V (rechts oben)', to: 'LED-Platinchen B1', color: ROT, colorName: 'rot', len: '10 cm', a: 'xiao', b: 'ledboard', r: 0.6,
-      pts: [[...xp('5V'), 0], [XR + 1.6, XY[0], 8.2, 0], [63.2, XY[0] + 0.3, 8.8, 0], [64.5, 46, 13, 0.1], [36, 45.5, 15, 0.5], [14, 24, 14, 0.9], [...ledTop('B1', 3), 1], [...ledTop('B1'), 1], [...ledHole('B1').slice(0, 3), 1]] },
-    { title: 'Gelb: Daten vom XIAO D7 zum Platinchen', from: 'XIAO D7 (rechts unten)', to: 'LED-Platinchen D1 (vor dem 330 Ω)', color: GELB, colorName: 'gelb', len: '10 cm', a: 'xiao', b: 'ledboard', r: 0.6,
-      pts: [[...xp('D7'), 0], [XR + 1.4, XY[6], 9, 0], [57, 25, 12, 0.1], [36, 22.5, 13.5, 0.5], [12.5, 27.5, 13, 0.9], [...ledTop('D1', 3), 1], [...ledTop('D1'), 1], [...ledHole('D1').slice(0, 3), 1]] },
+    { title: 'Rot: 5V vom XIAO zum Platinchen', from: 'XIAO 5V (rechts oben)', to: 'LED-Platinchen D1', color: ROT, colorName: 'rot', len: '10 cm', a: 'xiao', b: 'ledboard', r: 0.6,
+      pts: [[...xp('5V'), 0], [XR + 1.6, XY[0], 8.2, 0], [63.2, XY[0] + 0.3, 8.8, 0], [64.5, 46, 13, 0.1], [36, 45.5, 15, 0.5], [14, 27.5, 14, 0.9], [...ledTop('D1', 3), 1], [...ledTop('D1'), 1], [...ledHole('D1').slice(0, 3), 1]] },
+    { title: 'Gelb: Daten vom XIAO D7 zum Platinchen', from: 'XIAO D7 (rechts unten)', to: 'LED-Platinchen B1 (vor dem 330 Ω)', color: GELB, colorName: 'gelb', len: '10 cm', a: 'xiao', b: 'ledboard', r: 0.6,
+      pts: [[...xp('D7'), 0], [XR + 1.4, XY[6], 9, 0], [57, 25, 12, 0.1], [36, 22.5, 13.5, 0.5], [12.5, 21.5, 13, 0.9], [...ledTop('B1', 3), 1], [...ledTop('B1'), 1], [...ledHole('B1').slice(0, 3), 1]] },
     { title: 'Schwarz: GND vom XIAO zum Platinchen', from: 'XIAO GND (rechts, 2. von oben)', to: 'LED-Platinchen F3', color: SCHWARZ, colorName: 'schwarz', len: '10 cm', a: 'xiao', b: 'ledboard', r: 0.6,
       pts: [[...xp('GND'), 0], [XR + 1.6, XY[1], 8.2, 0], [63.2, XY[1] - 0.4, 8.8, 0], [64.8, 37.5, 13, 0.1], [57, 36.5, 15.5, 0.25], [35, 41.5, 16, 0.5], [17.5, 35, 14, 0.9], [...ledTop('F3', 3), 1], [...ledTop('F3'), 1], [...ledHole('F3').slice(0, 3), 1]] },
     // LED-Platinchen → Stick (je 14 cm)
-    { title: 'Rot: 5V zum Stick (hinter der Diode)', from: 'LED-Platinchen C8', to: 'Stick 5V', color: ROT, colorName: 'rot', len: '14 cm', a: 'ledboard', b: 'stick', r: 0.6,
-      pts: [[...ledHole('C8').slice(0, 3), 0], [...ledTop('C8'), 0], [...ledTop('C8', 3.5), 0], [26, 17, 13, 0.3], [14, 12.5, 11.6, 0.8], [10.6, 11.2, STICK['5V'][2], 1], [...STICK['5V'], 1]] },
-    { title: 'Gelb: Daten zum Stick (hinter dem 330 Ω)', from: 'LED-Platinchen C5', to: 'Stick DIN', color: GELB, colorName: 'gelb', len: '14 cm', a: 'ledboard', b: 'stick', r: 0.6,
-      pts: [[...ledHole('C5').slice(0, 3), 0], [...ledTop('C5'), 0], [...ledTop('C5', 4), 0], [19, 17, 14.5, 0.3], [13.5, 12.5, 14, 0.8], [10.6, 11.2, STICK.DIN[2], 1], [...STICK.DIN, 1]] },
+    { title: 'Rot: 5V zum Stick (hinter der Diode)', from: 'LED-Platinchen D8', to: 'Stick 5V', color: ROT, colorName: 'rot', len: '14 cm', a: 'ledboard', b: 'stick', r: 0.6,
+      pts: [[...ledHole('D8').slice(0, 3), 0], [...ledTop('D8'), 0], [...ledTop('D8', 3.5), 0], [26, 17, 13, 0.3], [14, 12.5, 11.6, 0.8], [10.6, 11.2, STICK['5V'][2], 1], [...STICK['5V'], 1]] },
+    { title: 'Gelb: Daten zum Stick (hinter dem 330 Ω)', from: 'LED-Platinchen A6', to: 'Stick DIN', color: GELB, colorName: 'gelb', len: '14 cm', a: 'ledboard', b: 'stick', r: 0.6,
+      pts: [[...ledHole('A6').slice(0, 3), 0], [...ledTop('A6'), 0], [...ledTop('A6', 4), 0], [19, 17, 14.5, 0.3], [13.5, 12.5, 14, 0.8], [10.6, 11.2, STICK.DIN[2], 1], [...STICK.DIN, 1]] },
     { title: 'Schwarz: GND zum Stick', from: 'LED-Platinchen F4', to: 'Stick GND', color: SCHWARZ, colorName: 'schwarz', len: '14 cm', a: 'ledboard', b: 'stick', r: 0.6,
       pts: [[...ledHole('F4').slice(0, 3), 0], [...ledTop('F4'), 0], [...ledTop('F4', 3), 0], [13, 26, 13.5, 0.3], [9.5, 15, 10.5, 0.75], [10.6, 11.2, STICK.GND2[2], 1], [...STICK.GND2, 1]],
       note: 'Der Stick hat zwei GND-Pads am Eingang; beide sind verbunden. Reihenfolge der Pads am echten Stick prüfen (Aufdruck).' },
